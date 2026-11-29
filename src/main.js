@@ -152,7 +152,7 @@ function createWindow() {
   const sized = /^(\d+)x(\d+)$/.exec(process.env.GON_SIZE || '');
   win = new BrowserWindow({
     width: sized ? Number(sized[1]) : 1440, height: sized ? Number(sized[2]) : 900, minWidth: 1000, minHeight: 660,
-    backgroundColor: '#e8f4ff', title: "Cole's Journal",
+    backgroundColor: '#000000', title: "Cole's Journal",
     icon: path.join(__dirname, 'renderer', 'assets', 'icon.png'),
     autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },

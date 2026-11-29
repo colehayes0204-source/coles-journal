@@ -1,8 +1,8 @@
 {
   "name": "coles-journal",
   "productName": "Cole's Journal",
-  "version": "1.3.0",
-  "description": "Cole's Journal: a clean, sky-themed trading journal",
+  "version": "1.4.0",
+  "description": "Cole's Journal: a monochrome futures trading journal",
   "author": "Cole",
   "license": "UNLICENSED",
   "main": "src/main.js",

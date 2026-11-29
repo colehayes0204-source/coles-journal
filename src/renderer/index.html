@@ -9,7 +9,7 @@
 <body>
 <div class="shell">
   <aside class="side">
-    <div class="brand"><img src="assets/gon-portrait.jpg" alt=""><div><b>Cole's Journal</b><span class="muted" id="sideAcct">All accounts</span></div></div>
+    <div class="brand"><img src="assets/gon-portrait.jpg" alt=""><div><b>Cole's Journal</b><span class="muted" id="sideAcct">all accounts</span></div></div>
     <nav class="nav" id="nav"></nav>
     <div class="side-foot">
       <button type="button" class="acct-btn" id="acctBtn">All accounts</button>
@@ -18,11 +18,15 @@
   </aside>
   <div class="workspace">
     <header class="top">
-      <button type="button" class="search" id="searchBtn"><span>Search</span><kbd>/</kbd></button>
+      <div class="cycle">
+        <div class="kicker">// daily cycle · new york time</div>
+        <div class="time" id="topClock">time —</div>
+        <div class="status" id="topSession">[between sessions]</div>
+      </div>
       <span class="grow"></span>
-      <span class="pill" id="topSession">Session</span>
+      <button type="button" class="search" id="searchBtn"><span>search</span><kbd>/</kbd></button>
       <button type="button" class="icon-btn" id="themeBtn" title="Light or dark">◐</button>
-      <button type="button" class="btn primary" id="newTradeBtn">New trade <kbd>N</kbd></button>
+      <button type="button" class="btn primary" id="newTradeBtn">Log a trade</button>
     </header>
     <main id="view"></main>
   </div>

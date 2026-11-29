@@ -113,7 +113,7 @@ function renderHome(view) {
   const acct = state.accountId === 'all' ? null : state.accounts.find(a => a.id === state.accountId);
   const prop = acct ? math.propStatus(acct, state.logs) : null;
   view.innerHTML = `
-    <div class="page-head"><div><h1>Dashboard</h1><div class="sub">${esc(state.settings?.profile?.name || 'Cole')} · ${logs.length} trades in view</div></div></div>
+    <div class="page-head"><div><div class="kicker">// dashboard</div><h1>Read the day.</h1><div class="sub">${esc(state.settings?.profile?.name || 'Cole')} · ${logs.length} trades in view</div></div></div>
     ${guardBanner(logs)}
     ${quote ? `<div class="card" style="margin-bottom:12px"><div class="tiny muted">Pinned</div><div>${esc(quote.text)}</div>${quote.author ? `<div class="tiny muted">— ${esc(quote.author)}</div>` : ''}</div>` : ''}
     <div class="kpis">
@@ -145,7 +145,7 @@ function curveSvg(curve) {
   const x = i => p + i * (w - p * 2) / (curve.length - 1);
   const y = v => h - p - (v - min) * (h - p * 2) / span;
   const d = curve.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ');
-  const col = curve[curve.length - 1] >= 0 ? 'var(--green)' : 'var(--red)';
+  const col = 'var(--text)';
   return `<svg class="curve" viewBox="0 0 ${w} ${h}"><path d="${d}" fill="none" stroke="${col}" stroke-width="2"/></svg>`;
 }
 function propHtml(acct, prop) {
@@ -172,7 +172,7 @@ function bindTradeRows(root) {
 }
 function renderTrades(view) {
   const logs = filteredLogs();
-  view.innerHTML = `<div class="page-head"><div><h1>Trades</h1><div class="sub">${logs.length} shown</div></div><button type="button" class="btn" id="exportBtn">Export CSV</button></div>
+  view.innerHTML = `<div class="page-head"><div><div class="kicker">// tape</div><h1>Trades</h1><div class="sub">${logs.length} shown</div></div><button type="button" class="btn" id="exportBtn">Export CSV</button></div>
     <div class="filters"><input id="tradeQ" placeholder="Filter instrument, setup, notes" value="${esc(state.q)}"></div>
     ${tradeTable(logs)}`;
   $('#tradeQ').oninput = () => { state.q = $('#tradeQ').value.trim().toLowerCase(); renderTrades(view); };
@@ -221,32 +221,41 @@ function openTradeForm(existing) {
   const accounts = state.accounts.map(a => `<option value="${esc(a.id)}" ${a.id === l.accountId ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
   const setups = state.playbook.map(p => `<option ${p.name === l.setup ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   $('#modal').hidden = false;
-  $('#modal').innerHTML = `<div class="sheet"><div class="row between"><h1 style="font-size:18px">${existing ? 'Edit trade' : 'Log a trade'}</h1><button type="button" class="icon-btn" id="closeForm">✕</button></div>
-    <div class="form-grid" style="margin-top:12px">
-      <label class="f">Date<input id="fDate" type="date" value="${esc(l.date || math.todayKey())}"></label>
-      <label class="f">Time<input id="fTime" type="time" value="${esc(l.time || '')}"></label>
-      <label class="f">Account<select id="fAcct"><option value="">—</option>${accounts}</select></label>
-      <label class="f">Instrument<input id="fInst" list="instList" value="${esc(l.instrument || 'MNQ')}"></label>
-      <label class="f">Side<select id="fSide"><option ${l.direction === 'short' ? '' : 'selected'}>long</option><option ${l.direction === 'short' ? 'selected' : ''}>short</option></select></label>
-      <label class="f">Contracts<input id="fQty" inputmode="decimal" value="${esc(l.qty ?? 1)}"></label>
-      <label class="f">Entry<input id="fEntry" inputmode="decimal" value="${esc(l.entry ?? '')}"></label>
-      <label class="f">Exit<input id="fExit" inputmode="decimal" value="${esc(l.exit ?? '')}"></label>
-      <label class="f">Stop<input id="fStop" inputmode="decimal" value="${esc(l.stop ?? '')}"></label>
-      <label class="f">Target<input id="fTarget" inputmode="decimal" value="${esc(l.target ?? '')}"></label>
-      <label class="f">Fees<input id="fFees" inputmode="decimal" value="${esc(l.fees ?? '')}"></label>
-      <label class="f">P&L override<input id="fPnl" inputmode="decimal" value="${esc(l.pnl ?? '')}" placeholder="Auto from prices"></label>
-      <label class="f">MAE<input id="fMae" inputmode="decimal" value="${esc(l.mae ?? '')}"></label>
-      <label class="f">MFE<input id="fMfe" inputmode="decimal" value="${esc(l.mfe ?? '')}"></label>
-      <label class="f">Confidence<select id="fConf">${[1, 2, 3, 4, 5].map(n => `<option ${Number(l.confidence) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      <label class="f">Setup<input id="fSetup" list="setupList" value="${esc(l.setup || '')}"></label>
+  $('#modal').innerHTML = `<div class="sheet log-sheet"><div class="kicker">// ${existing ? 'edit trade' : 'log a trade'}</div><div class="row between"><h1>${existing ? 'Edit the trade.' : 'Log a trade.'}</h1><button type="button" class="btn ghost" id="closeForm">close</button></div>
+    <p class="lede">Same fields. Prices in points. P&amp;L is calculated from the contract.</p>
+    <div class="hair"></div>
+    <div class="kicker">when / where</div>
+    <div class="form-grid">
+      <label class="f">date<input id="fDate" type="date" value="${esc(l.date || math.todayKey())}"></label>
+      <label class="f">time<input id="fTime" type="time" value="${esc(l.time || '')}"></label>
+      <label class="f">account<select id="fAcct"><option value="">—</option>${accounts}</select></label>
+      <label class="f">instrument<input id="fInst" list="instList" value="${esc(l.instrument || 'MNQ')}"></label>
     </div>
+    <div class="form-block"><div class="kicker">position</div>
+    <div class="form-grid">
+      <label class="f">side<select id="fSide"><option ${l.direction === 'short' ? '' : 'selected'}>long</option><option ${l.direction === 'short' ? 'selected' : ''}>short</option></select></label>
+      <label class="f">contracts<input id="fQty" inputmode="decimal" value="${esc(l.qty ?? 1)}"></label>
+      <label class="f">entry<input id="fEntry" inputmode="decimal" value="${esc(l.entry ?? '')}"></label>
+      <label class="f">exit<input id="fExit" inputmode="decimal" value="${esc(l.exit ?? '')}"></label>
+      <label class="f">stop<input id="fStop" inputmode="decimal" value="${esc(l.stop ?? '')}"></label>
+      <label class="f">target<input id="fTarget" inputmode="decimal" value="${esc(l.target ?? '')}"></label>
+      <label class="f">fees<input id="fFees" inputmode="decimal" value="${esc(l.fees ?? '')}"></label>
+      <label class="f">p&amp;l override<input id="fPnl" inputmode="decimal" value="${esc(l.pnl ?? '')}" placeholder="auto from prices"></label>
+    </div></div>
+    <div class="form-block"><div class="kicker">read</div>
+    <div class="form-grid">
+      <label class="f">mae<input id="fMae" inputmode="decimal" value="${esc(l.mae ?? '')}"></label>
+      <label class="f">mfe<input id="fMfe" inputmode="decimal" value="${esc(l.mfe ?? '')}"></label>
+      <label class="f">confidence<select id="fConf">${[1, 2, 3, 4, 5].map(n => `<option ${Number(l.confidence) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="f">setup<input id="fSetup" list="setupList" value="${esc(l.setup || '')}"></label>
+    </div></div>
     <datalist id="instList">${['MNQ', 'MES', 'NQ', 'ES', 'MYM', 'YM', 'MGC', 'GC'].map(s => `<option value="${s}">`).join('')}</datalist>
     <datalist id="setupList">${setups}</datalist>
-    <div class="chips" style="margin-top:10px" id="fMist">${MISTAKES.map(m => `<button type="button" data-m="${esc(m)}" class="${(l.mistakes || []).includes(m) ? 'on' : ''}">${esc(m)}</button>`).join('')}</div>
-    <div class="chips" id="fEmo">${EMOTIONS.map(m => `<button type="button" data-e="${esc(m)}" class="${(l.emotions || []).includes(m) ? 'on' : ''}">${esc(m)}</button>`).join('')}</div>
-    <label class="f" style="margin-top:8px">Notes<textarea id="fNotes" rows="3">${esc(l.notes || '')}</textarea></label>
-    <div id="fPreview" class="tiny muted" style="margin-top:8px"></div>
-    <div class="row" style="margin-top:12px"><button type="button" class="btn primary" id="saveTrade">Save</button><button type="button" class="btn ghost" id="cancelTrade">Cancel</button></div>
+    <div class="form-block"><div class="kicker">mistakes</div><div class="chips" id="fMist">${MISTAKES.map(m => `<button type="button" data-m="${esc(m)}" class="${(l.mistakes || []).includes(m) ? 'on' : ''}">${esc(m)}</button>`).join('')}</div></div>
+    <div class="form-block"><div class="kicker">emotions</div><div class="chips" id="fEmo">${EMOTIONS.map(m => `<button type="button" data-e="${esc(m)}" class="${(l.emotions || []).includes(m) ? 'on' : ''}">${esc(m)}</button>`).join('')}</div></div>
+    <label class="f" style="margin-top:18px">notes<textarea id="fNotes" rows="3">${esc(l.notes || '')}</textarea></label>
+    <div id="fPreview" class="kicker" style="margin-top:14px"></div>
+    <div class="row" style="margin-top:22px"><button type="button" class="btn primary" id="saveTrade">Save trade</button><button type="button" class="btn ghost" id="cancelTrade">Cancel</button></div>
   </div>`;
   const preview = () => {
     const draft = readForm();
@@ -293,7 +302,7 @@ function readForm() {
 function renderAnalytics(view) {
   const rep = math.report(filteredLogs());
   const block = (title, rows) => `<div class="card"><h2>${title}</h2>${rows.length ? `<table>${rows.slice(0, 8).map(r => `<tr><td>${esc(r.name)}</td><td class="num">${r.trades}</td><td class="num ${r.pnl < 0 ? 'neg' : 'pos'}">${money(r.pnl)}</td></tr>`).join('')}</table>` : '<div class="empty">No data</div>'}</div>`;
-  view.innerHTML = `<div class="page-head"><div><h1>Analytics</h1><div class="sub">Where the money is made and given back</div></div></div>
+  view.innerHTML = `<div class="page-head"><div><div class="kicker">// reports</div><h1>Analytics</h1><div class="sub">where the money is made and given back</div></div></div>
     <div class="kpis">
       ${kpi('Profit factor', rep.profitFactor == null ? '—' : String(rep.profitFactor))}
       ${kpi('Expectancy', money(rep.expectancy), rep.expectancy)}
@@ -338,7 +347,7 @@ function renderCalendar(view) {
   }
   const dayLogs = state.day ? logs.filter(l => l.date === state.day) : [];
   const dayRecaps = state.day ? state.recaps.filter(r => r.date === state.day) : [];
-  view.innerHTML = `<div class="page-head"><div><h1>Calendar</h1><div class="sub">Daily net and video recaps</div></div>
+  view.innerHTML = `<div class="page-head"><div><div class="kicker">// calendar</div><h1>The month.</h1><div class="sub">daily net and video recaps</div></div>
     <div class="row"><button type="button" class="btn sm" id="calPrev">←</button><b>${label}</b><button type="button" class="btn sm" id="calNext">→</button></div></div>
     <div class="cal">${cells}</div>
     <div id="dayPanel" style="margin-top:14px">${state.day ? dayPanel(state.day, dayLogs, dayRecaps) : ''}</div>`;
@@ -683,8 +692,10 @@ function paintSession() {
     if (typeof tradingSessions !== 'function') return;
     const status = tradingSessions(new Date());
     const names = status.sessions.filter(s => s.active).map(s => s.name);
+    const clock = $('#topClock');
+    if (clock) clock.textContent = 'time ' + new Date().toLocaleTimeString('en-GB', { hour12: false });
     const el = $('#topSession');
-    if (el) el.textContent = status.closed ? 'Market closed' : (names.join(' · ') || 'Between sessions');
+    if (el) el.textContent = status.closed ? '[market closed]' : '[' + (names.join(' · ') || 'between sessions').toLowerCase() + ']';
   } catch (err) { console.log('[clock]', err && err.message || err); }
 }
 
@@ -734,7 +745,7 @@ window.cj = {
     gon.updater.state().then(s => { if (s && s.status === 'ready') $('#updatePill').hidden = false; }).catch(() => {});
     $('#updateRestart').onclick = () => { if (state.update.status === 'ready') gon.updater.install(); };
     paintSession();
-    setInterval(paintSession, 30000);
+    setInterval(paintSession, 1000);
     playOpenSong();
     go(params.get('tab') || 'home');
   } catch (err) {
