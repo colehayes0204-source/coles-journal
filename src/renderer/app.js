@@ -36,6 +36,11 @@ function rTxt(v) {
   const n = Number(v);
   return (n > 0 ? '+' : '') + n.toFixed(2).replace(/\.00$/, '') + 'R';
 }
+function tone(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v) || v === 0) return '';
+  return v > 0 ? 'pos' : 'neg';
+}
 function toast(msg) {
   const el = $('#toast');
   el.textContent = msg;
@@ -122,13 +127,13 @@ function renderHome(view) {
       ${kpi('Profit factor', rep.profitFactor == null ? '—' : String(rep.profitFactor))}
       ${kpi('Expectancy', money(rep.expectancy), rep.expectancy)}
       ${kpi('Avg R', rTxt(rep.avgR), rep.avgR)}
-      ${kpi('Max drawdown', money(-(rep.maxDrawdown || 0)))}
+      ${kpi('Max drawdown', money(-(rep.maxDrawdown || 0)), rep.maxDrawdown ? -1 : 0)}
     </div>
     <div class="grid-2">
       <div class="card"><h2>Equity</h2>${curveSvg(rep.curve)}</div>
       <div class="card"><h2>${acct ? esc(acct.name) : 'Accounts'}</h2>${acct ? propHtml(acct, prop) : state.accounts.map(a => {
         const p = math.propStatus(a, state.logs);
-        return `<div class="row between" style="margin-bottom:8px"><span>${esc(a.name)}</span><b class="mono ${p.totalPnl < 0 ? 'neg' : 'pos'}">${money(p.totalPnl)}</b></div>`;
+        return `<div class="row between" style="margin-bottom:8px"><span>${esc(a.name)}</span><b class="mono ${tone(p.totalPnl)}">${money(p.totalPnl)}</b></div>`;
       }).join('') || '<div class="empty">No accounts yet.</div>'}</div>
     </div>
     <div class="card" style="margin-top:12px"><h2>Recent trades</h2>${tradeTable(logs.slice(0, 8))}</div>`;
@@ -140,13 +145,43 @@ function kpi(label, value, tone) {
 }
 function curveSvg(curve) {
   if (!curve || curve.length < 2) return `<div class="empty">The equity curve appears after two closed trades.</div>`;
-  const w = 640, h = 180, p = 8;
+  const w = 640, h = 180, pad = 8;
   const min = Math.min(0, ...curve), max = Math.max(0, ...curve), span = max - min || 1;
-  const x = i => p + i * (w - p * 2) / (curve.length - 1);
-  const y = v => h - p - (v - min) * (h - p * 2) / span;
-  const d = curve.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ');
-  const col = 'var(--text)';
-  return `<svg class="curve" viewBox="0 0 ${w} ${h}"><path d="${d}" fill="none" stroke="${col}" stroke-width="2"/></svg>`;
+  const X = i => pad + i * (w - pad * 2) / (curve.length - 1);
+  const Y = v => h - pad - (v - min) * (h - pad * 2) / span;
+  const pts = [];
+  for (let i = 0; i < curve.length; i++) {
+    const v = curve[i];
+    if (i > 0) {
+      const prev = curve[i - 1];
+      if ((prev > 0 && v < 0) || (prev < 0 && v > 0)) {
+        const t = prev / (prev - v);
+        pts.push({ x: X(i - 1) + (X(i) - X(i - 1)) * t, y: Y(0), v: 0 });
+      }
+    }
+    pts.push({ x: X(i), y: Y(v), v });
+  }
+  const zy = Y(0);
+  const fmt = n => n.toFixed(1);
+  const runs = [];
+  let run = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    run.push(pts[i]);
+    if (pts[i].v === 0 && i < pts.length - 1) { runs.push(run); run = [pts[i]]; }
+  }
+  runs.push(run);
+  let body = `<line x1="${pad}" y1="${fmt(zy)}" x2="${w - pad}" y2="${fmt(zy)}" stroke="var(--line)" stroke-width="1"/>`;
+  for (const r of runs) {
+    if (r.length < 2) continue;
+    const sample = r.find(p => p.v !== 0);
+    if (!sample) continue;
+    const col = sample.v > 0 ? 'var(--pos)' : 'var(--neg)';
+    const line = r.map((p, i) => (i ? 'L' : 'M') + fmt(p.x) + ' ' + fmt(p.y)).join(' ');
+    const fill = `${line} L${fmt(r[r.length - 1].x)} ${fmt(zy)} L${fmt(r[0].x)} ${fmt(zy)} Z`;
+    body += `<path d="${fill}" fill="${col}" fill-opacity="0.22" stroke="none"/>`;
+    body += `<path d="${line}" fill="none" stroke="${col}" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+  return `<svg class="curve" viewBox="0 0 ${w} ${h}" aria-hidden="true">${body}</svg>`;
 }
 function propHtml(acct, prop) {
   const bar = (label, left, limit, bad) => {
@@ -164,7 +199,7 @@ function propHtml(acct, prop) {
 function tradeTable(logs) {
   if (!logs.length) return `<div class="empty">No trades yet. Press N to log one.</div>`;
   return `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Account</th><th>Market</th><th>Side</th><th>Setup</th><th>Session</th><th class="num">P&L</th><th class="num">R</th></tr></thead><tbody>` +
-    logs.map(l => `<tr class="click" data-id="${l.id}"><td class="mono">${esc(l.date)} ${esc(l.time || '')}</td><td>${esc(acctName(l.accountId))}</td><td class="mono">${esc(l.instrument)} ×${l.qty || 1}</td><td>${esc(l.direction)}</td><td>${esc(l.setup || '—')}</td><td>${esc(l.session || '')}</td><td class="num ${math.tradePnl(l) < 0 ? 'neg' : 'pos'}">${money(math.tradePnl(l))}</td><td class="num">${rTxt(math.tradeR(l))}</td></tr>`).join('') +
+    logs.map(l => `<tr class="click" data-id="${l.id}"><td class="mono">${esc(l.date)} ${esc(l.time || '')}</td><td>${esc(acctName(l.accountId))}</td><td class="mono">${esc(l.instrument)} ×${l.qty || 1}</td><td>${esc(l.direction)}</td><td>${esc(l.setup || '—')}</td><td>${esc(l.session || '')}</td><td class="num ${tone(math.tradePnl(l))}">${money(math.tradePnl(l))}</td><td class="num ${tone(math.tradeR(l))}">${rTxt(math.tradeR(l))}</td></tr>`).join('') +
     `</tbody></table></div>`;
 }
 function bindTradeRows(root) {
@@ -261,7 +296,9 @@ function openTradeForm(existing) {
     const draft = readForm();
     const pnl = math.futuresPnl(draft);
     const r = math.rMultiple(draft);
-    $('#fPreview').textContent = 'Auto P&L ' + (pnl == null ? '—' : money(pnl)) + ' · R ' + (r == null ? '—' : rTxt(r)) + (draft.session ? ' · ' + draft.session : '');
+    const pnlBit = pnl == null ? '—' : `<span class="${tone(pnl)}">${money(pnl)}</span>`;
+    const rBit = r == null ? '—' : `<span class="${tone(r)}">${rTxt(r)}</span>`;
+    $('#fPreview').innerHTML = 'Auto P&L ' + pnlBit + ' · R ' + rBit + (draft.session ? ' · ' + esc(draft.session) : '');
   };
   $$('#modal input, #modal select').forEach(el => el.oninput = preview);
   $$('#fMist button').forEach(b => b.onclick = () => b.classList.toggle('on'));
@@ -301,7 +338,7 @@ function readForm() {
 
 function renderAnalytics(view) {
   const rep = math.report(filteredLogs());
-  const block = (title, rows) => `<div class="card"><h2>${title}</h2>${rows.length ? `<table>${rows.slice(0, 8).map(r => `<tr><td>${esc(r.name)}</td><td class="num">${r.trades}</td><td class="num ${r.pnl < 0 ? 'neg' : 'pos'}">${money(r.pnl)}</td></tr>`).join('')}</table>` : '<div class="empty">No data</div>'}</div>`;
+  const block = (title, rows) => `<div class="card"><h2>${title}</h2>${rows.length ? `<table>${rows.slice(0, 8).map(r => `<tr><td>${esc(r.name)}</td><td class="num">${r.trades}</td><td class="num ${tone(r.pnl)}">${money(r.pnl)}</td></tr>`).join('')}</table>` : '<div class="empty">No data</div>'}</div>`;
   view.innerHTML = `<div class="page-head"><div><div class="kicker">// reports</div><h1>Analytics</h1><div class="sub">where the money is made and given back</div></div></div>
     <div class="kpis">
       ${kpi('Profit factor', rep.profitFactor == null ? '—' : String(rep.profitFactor))}
@@ -343,7 +380,8 @@ function renderCalendar(view) {
     const cell = by[key];
     const recap = state.recaps.some(r => r.date === key);
     const on = state.day === key ? ' on' : '';
-    cells += `<button type="button" class="day${on}" data-date="${key}"><div class="n">${d.getDate()}${recap ? ' ●' : ''}</div>${cell ? `<div class="mono ${cell.pnl < 0 ? 'neg' : 'pos'}">${money(cell.pnl)}</div>` : ''}</button>`;
+    const tint = cell && cell.pnl > 0 ? ' up' : cell && cell.pnl < 0 ? ' down' : '';
+    cells += `<button type="button" class="day${tint}${on}" data-date="${key}"><div class="n">${d.getDate()}${recap ? ' ●' : ''}</div>${cell ? `<div class="mono ${tone(cell.pnl)}">${money(cell.pnl)}</div>` : ''}</button>`;
   }
   const dayLogs = state.day ? logs.filter(l => l.date === state.day) : [];
   const dayRecaps = state.day ? state.recaps.filter(r => r.date === state.day) : [];
@@ -365,8 +403,8 @@ function dayPanel(date, logs, recaps) {
     const media = src ? `<video class="player" controls src="${esc(src)}"></video>` : (r.url ? `<a href="${esc(r.url)}">${esc(r.url)}</a>` : '');
     return `<div class="card" style="margin-top:8px"><b>${esc(r.title || 'Recap')}</b>${media}</div>`;
   }).join('');
-  return `<div class="card"><div class="row between"><h2>${esc(date)} · ${money(net)}</h2><button type="button" class="btn sm" id="addRecap">Add recap</button></div>
-    ${logs.map(l => `<div class="row between"><span class="mono">${esc(l.instrument)} ${esc(l.direction)}</span><span class="${math.tradePnl(l) < 0 ? 'neg' : 'pos'}">${money(math.tradePnl(l))}</span></div>`).join('') || '<div class="tiny muted">No trades</div>'}
+  return `<div class="card"><div class="row between"><h2>${esc(date)} · <span class="${tone(net)}">${money(net)}</span></h2><button type="button" class="btn sm" id="addRecap">Add recap</button></div>
+    ${logs.map(l => `<div class="row between"><span class="mono">${esc(l.instrument)} ${esc(l.direction)}</span><span class="${tone(math.tradePnl(l))}">${money(math.tradePnl(l))}</span></div>`).join('') || '<div class="tiny muted">No trades</div>'}
     ${videos}</div>`;
 }
 async function addRecap(date) {
@@ -382,7 +420,7 @@ function renderPlaybook(view) {
     const logs = filteredLogs().filter(l => (l.setup || '').toLowerCase() === p.name.toLowerCase());
     const rep = math.report(logs);
     return `<div class="card"><div class="row between"><h2>${esc(p.name)}</h2><button type="button" class="btn sm" data-edit="${esc(p.id)}">Edit</button></div>
-      <div class="tiny muted">${logs.length} trades · ${money(rep.net)} · win ${rep.winRate == null ? '—' : rep.winRate + '%'}</div>
+      <div class="tiny muted">${logs.length} trades · <span class="${tone(rep.net)}">${money(rep.net)}</span> · win ${rep.winRate == null ? '—' : rep.winRate + '%'}</div>
       <p>${esc(p.notes || '')}</p>
       <ul>${(p.rules || []).map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
   }).join('');
@@ -429,7 +467,7 @@ function renderJournal(view) {
           <label class="f">Discipline<select id="jDisc">${scoreOpts(day.discipline)}</select></label>
           <label class="f">Grade<select id="jGrade">${['', 'A', 'B', 'C', 'D', 'F'].map(g => `<option ${day.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
         </div>
-        <div class="tiny muted" style="margin-top:8px">${logs.length} trades · ${money(math.report(logs).net)}</div>
+        <div class="tiny muted" style="margin-top:8px">${logs.length} trades · <span class="${tone(math.report(logs).net)}">${money(math.report(logs).net)}</span></div>
         <button type="button" class="btn primary" id="jSave" style="margin-top:10px">Save day</button>
       </div>
     </div>`;
