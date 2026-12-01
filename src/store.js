@@ -60,6 +60,7 @@ class Store {
     this.accountsFile = path.join(dir, 'accounts.json');
     this.playbookFile = path.join(dir, 'playbook.json');
     this.daysFile = path.join(dir, 'days.json');
+    this.gymFile = path.join(dir, 'gym.json');
     this._backupOnce();
     this.videosDir = path.join(dir, 'videos');
     this.thumbsDir = path.join(dir, 'thumbs');
@@ -650,9 +651,68 @@ class Store {
     writeJSON(this.daysFile, days);
     return row;
   }
+
+  listGym() {
+    const rows = readJSON(this.gymFile, []);
+    return Array.isArray(rows) ? rows : [];
+  }
+  saveGymDay(input) {
+    input = input || {};
+    const date = String(input.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date must be YYYY-MM-DD');
+    const start = cleanClock(input.start);
+    const end = cleanClock(input.end);
+    const computed = hoursBetween(start, end);
+    let hours = computed != null ? computed : toNum(input.hours);
+    if (hours != null) hours = Math.round(Math.max(0, Math.min(24, hours)) * 100) / 100;
+    const meals = (Array.isArray(input.meals) ? input.meals : []).map(cleanMeal).filter(Boolean).slice(0, 40);
+    const notes = String(input.notes || '').slice(0, 8000);
+    const days = this.listGym().filter(d => d && d.date !== date);
+    const empty = (hours == null || hours === 0) && !start && !end && !notes && meals.length === 0;
+    if (!empty) {
+      days.push({
+        date,
+        hours: hours == null ? null : hours,
+        start,
+        end,
+        notes,
+        meals,
+        updatedAt: Date.now(),
+      });
+    }
+    days.sort((a, b) => a.date.localeCompare(b.date));
+    writeJSON(this.gymFile, days);
+    return days.find(d => d.date === date) || { date, hours: null, start: '', end: '', notes: '', meals: [], removed: true };
+  }
 }
 
 const MENTOR_COLORS = ['#6ea8fe', '#e09f6d', '#7dcea0', '#d4a5d8', '#8fd0c6', '#e8c87a', '#f0a0a0', '#b0b7c3'];
+function cleanClock(v) {
+  const m = String(v || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return '';
+  const h = Number(m[1]), min = Number(m[2]);
+  if (h > 23 || min > 59) return '';
+  return String(h).padStart(2, '0') + ':' + String(min).padStart(2, '0');
+}
+function hoursBetween(start, end) {
+  if (!start || !end) return null;
+  const [sh, sm] = start.split(':').map(Number);
+  const [eh, em] = end.split(':').map(Number);
+  let mins = (eh * 60 + em) - (sh * 60 + sm);
+  if (mins < 0) mins += 24 * 60;
+  return Math.round((mins / 60) * 100) / 100;
+}
+function cleanMeal(m) {
+  if (!m || typeof m !== 'object') return null;
+  const name = String(m.name || '').trim().slice(0, 200);
+  const time = cleanClock(m.time);
+  let calories = toNum(m.calories);
+  if (calories != null) calories = Math.round(Math.max(0, Math.min(20000, calories)));
+  let protein = toNum(m.protein);
+  if (protein != null) protein = Math.round(Math.max(0, Math.min(1000, protein)) * 10) / 10;
+  if (!name && !time && calories == null && protein == null) return null;
+  return { id: String(m.id || crypto.randomUUID()), name, time, calories, protein };
+}
 function clampScore(v) {
   const n = Number(v);
   if (!Number.isFinite(n)) return null;

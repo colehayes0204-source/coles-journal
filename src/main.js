@@ -240,6 +240,8 @@ app.whenReady().then(() => {
   ipcMain.handle('playbook:delete', (_e, id) => store.deletePlaybook(id));
   ipcMain.handle('days:list', () => store.listDays());
   ipcMain.handle('days:save', (_e, row) => store.saveDay(row || {}));
+  ipcMain.handle('gym:list', () => store.listGym());
+  ipcMain.handle('gym:save', (_e, row) => store.saveGymDay(row || {}));
   ipcMain.handle('csv:open', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Import trades', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv', 'txt'] }] });
     if (r.canceled || !r.filePaths[0]) return null;

@@ -392,5 +392,43 @@ function mockFetch(routes, calls) {
     assert.strictEqual(store.getSettings().rules.length, 0);
     assert.strictEqual(store.listAccounts().length, 2);
   });
+  await test('gym days are stored apart from trades', () => {
+    const dir = tmp();
+    const logsPath = path.join(dir, 'logs.json');
+    fs.writeFileSync(logsPath, JSON.stringify([{ id: 'old', date: '2026-11-01', instrument: 'MNQ', direction: 'long', pnl: 10 }]));
+    const before = fs.readFileSync(logsPath, 'utf8');
+    const store = new Store(dir);
+    assert.throws(() => store.saveGymDay({ date: 'nope' }), /YYYY-MM-DD/);
+    const saved = store.saveGymDay({
+      date: '2026-12-03', start: '06:00', end: '07:30', hours: 9, notes: 'legs',
+      meals: [
+        { name: 'eggs', time: '08:00', calories: '420', protein: '32' },
+        { name: '', time: '', calories: '', protein: '' },
+        { name: 'rice', calories: 600, protein: 20 },
+      ],
+    });
+    assert.strictEqual(saved.hours, 1.5);
+    assert.strictEqual(saved.meals.length, 2);
+    assert.strictEqual(saved.meals[0].name, 'eggs');
+    assert.strictEqual(saved.meals[0].calories, 420);
+    assert.strictEqual(saved.meals[0].protein, 32);
+    const edited = store.saveGymDay({
+      date: '2026-12-03', start: '06:00', end: '07:30', notes: 'legs',
+      meals: [{ id: saved.meals[1].id, name: 'rice bowl', calories: 610, protein: 22 }],
+    });
+    assert.strictEqual(edited.meals.length, 1);
+    assert.strictEqual(edited.meals[0].id, saved.meals[1].id);
+    assert.strictEqual(edited.meals[0].name, 'rice bowl');
+    assert.strictEqual(store.saveGymDay({ date: '2026-12-04', start: '22:00', end: '00:30' }).hours, 2.5);
+    assert.strictEqual(store.saveGymDay({ date: '2026-12-06', hours: '1.25' }).hours, 1.25);
+    const mealsOnly = store.saveGymDay({ date: '2026-12-05', meals: [{ name: 'shake', protein: 25 }] });
+    assert.strictEqual(mealsOnly.hours, null);
+    assert.strictEqual(mealsOnly.meals[0].calories, null);
+    assert.strictEqual(store.saveGymDay({ date: '2026-12-04' }).removed, true);
+    assert.strictEqual(store.listGym().some(d => d.date === '2026-12-04'), false);
+    assert.strictEqual(fs.readFileSync(logsPath, 'utf8'), before);
+    assert.strictEqual(store.listLogs()[0].id, 'old');
+    assert.ok(!fs.readFileSync(path.join(dir, 'gym.json'), 'utf8').includes('MNQ'));
+  });
   console.log(`\n${passed} tests passed`);
 })().catch(e => { console.error('FAILED:', e); process.exit(1); });

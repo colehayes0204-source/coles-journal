@@ -12,14 +12,14 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const math = window.journalMathApi;
 const PAGES = [
-  ['home', 'Home'], ['trades', 'Trades'], ['analytics', 'Analytics'], ['calendar', 'Calendar'],
+  ['home', 'Home'], ['trades', 'Trades'], ['analytics', 'Analytics'], ['calendar', 'Calendar'], ['gym', 'Gym'],
   ['playbook', 'Playbook'], ['journal', 'Daily journal'], ['education', 'Education'], ['motivation', 'Motivation'],
   ['accounts', 'Accounts'], ['import', 'Import'], ['settings', 'Settings'],
 ];
 const MISTAKES = ['Revenge', 'No setup', 'Chased', 'Early entry', 'Moved stop', 'Oversize', 'FOMO'];
 const EMOTIONS = ['Calm', 'Patient', 'Anxious', 'Frustrated', 'Confident', 'Tilt'];
 const state = {
-  page: 'home', logs: [], accounts: [], playbook: [], days: [], education: [], motivation: [], recaps: [],
+  page: 'home', logs: [], accounts: [], playbook: [], days: [], gym: [], education: [], motivation: [], recaps: [],
   settings: null, accountId: 'all', q: '', detail: null, form: null, day: null, importText: '', importMap: null,
   update: { status: 'idle' },
 };
@@ -85,6 +85,7 @@ function renderPage(view) {
   else if (state.page === 'trades') renderTrades(view);
   else if (state.page === 'analytics') renderAnalytics(view);
   else if (state.page === 'calendar') renderCalendar(view);
+  else if (state.page === 'gym') renderGym(view);
   else if (state.page === 'playbook') renderPlaybook(view);
   else if (state.page === 'journal') renderJournal(view);
   else if (state.page === 'education') renderEducation(view);
@@ -406,6 +407,126 @@ function dayPanel(date, logs, recaps) {
   return `<div class="card"><div class="row between"><h2>${esc(date)} · <span class="${tone(net)}">${money(net)}</span></h2><button type="button" class="btn sm" id="addRecap">Add recap</button></div>
     ${logs.map(l => `<div class="row between"><span class="mono">${esc(l.instrument)} ${esc(l.direction)}</span><span class="${tone(math.tradePnl(l))}">${money(math.tradePnl(l))}</span></div>`).join('') || '<div class="tiny muted">No trades</div>'}
     ${videos}</div>`;
+}
+function hoursTxt(n) {
+  const v = Math.round(Number(n) * 100) / 100;
+  if (!Number.isFinite(v) || v <= 0) return '';
+  return String(v) + 'h';
+}
+function renderGym(view) {
+  const cursor = state.gymCal || new Date();
+  const y = cursor.getFullYear(), m = cursor.getMonth();
+  const label = cursor.toLocaleString(undefined, { month: 'long', year: 'numeric' });
+  const prefix = y + '-' + String(m + 1).padStart(2, '0');
+  const monthRows = state.gym.filter(g => String(g.date || '').startsWith(prefix));
+  const sessions = monthRows.filter(g => Number(g.hours) > 0);
+  const totalHours = Math.round(sessions.reduce((s, g) => s + Number(g.hours), 0) * 100) / 100;
+  const mealCount = monthRows.reduce((s, g) => s + ((g.meals || []).length), 0);
+  const avg = sessions.length ? Math.round((totalHours / sessions.length) * 100) / 100 : null;
+  const first = new Date(y, m, 1);
+  const start = new Date(first);
+  start.setDate(1 - ((first.getDay() + 6) % 7));
+  const by = Object.fromEntries(state.gym.map(g => [g.date, g]));
+  let cells = '';
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const key = math.todayKey(d);
+    const cell = by[key];
+    const hours = cell ? Number(cell.hours) : 0;
+    const meals = cell ? (cell.meals || []).length : 0;
+    const on = state.gymDay === key ? ' on' : '';
+    const tint = hours > 0 ? ' up' : '';
+    const bits = [];
+    if (hours > 0) bits.push(`<div class="mono pos">${hoursTxt(hours)}</div>`);
+    if (meals) bits.push(`<div class="tiny muted">${meals} meal${meals === 1 ? '' : 's'}</div>`);
+    cells += `<button type="button" class="day${tint}${on}" data-date="${key}"><div class="n">${d.getDate()}</div>${bits.join('')}</button>`;
+  }
+  view.innerHTML = `<div class="page-head"><div><div class="kicker">// gym</div><h1>The gym.</h1><div class="sub">hours, meals, and the month</div></div>
+    <div class="row"><button type="button" class="btn sm" id="gymPrev">←</button><b>${label}</b><button type="button" class="btn sm" id="gymNext">→</button></div></div>
+    <div class="kpis quad">
+      ${kpi('Hours', hoursTxt(totalHours) || '0h')}
+      ${kpi('Sessions', String(sessions.length))}
+      ${kpi('Avg hours', avg == null ? '—' : hoursTxt(avg))}
+      ${kpi('Meals', String(mealCount))}
+    </div>
+    <div class="cal">${cells}</div>
+    <div id="gymDay" style="margin-top:14px">${state.gymDay ? gymPanel(state.gymDay) : ''}</div>`;
+  $('#gymPrev').onclick = () => { state.gymCal = new Date(y, m - 1, 1); renderGym(view); };
+  $('#gymNext').onclick = () => { state.gymCal = new Date(y, m + 1, 1); renderGym(view); };
+  $$('.day', view).forEach(b => b.onclick = () => { state.gymDay = b.dataset.date; renderGym(view); });
+  if (state.gymDay) bindGymPanel(view);
+}
+function gymMealRow(m) {
+  m = m || {};
+  return `<div class="meal-row" data-id="${esc(m.id || '')}">
+    <label class="f">meal<input class="m-name" value="${esc(m.name || '')}" placeholder="eggs and rice"></label>
+    <label class="f">time<input class="m-time" type="time" value="${esc(m.time || '')}"></label>
+    <label class="f">calories<input class="m-cal" inputmode="decimal" value="${m.calories ?? ''}"></label>
+    <label class="f">protein<input class="m-pro" inputmode="decimal" value="${m.protein ?? ''}"></label>
+    <button type="button" class="btn ghost sm m-del">delete</button>
+  </div>`;
+}
+function gymPanel(date) {
+  const row = state.gym.find(g => g.date === date) || { date, hours: '', start: '', end: '', notes: '', meals: [] };
+  const hours = row.hours == null || row.hours === '' ? '' : row.hours;
+  return `<div class="card">
+    <div class="kicker">// ${esc(date)}</div>
+    <h2 style="margin-top:8px">Log the day.</h2>
+    <div class="form-grid" style="grid-template-columns:repeat(3,1fr)">
+      <label class="f">hours<input id="gHours" inputmode="decimal" value="${esc(hours)}" placeholder="1.5"></label>
+      <label class="f">start<input id="gStart" type="time" value="${esc(row.start || '')}"></label>
+      <label class="f">end<input id="gEnd" type="time" value="${esc(row.end || '')}"></label>
+    </div>
+    <div class="tiny muted" style="margin:8px 0 18px">Start and end fill the hours.</div>
+    <div class="kicker">meals</div>
+    <div id="gMeals" style="margin-top:12px">${(row.meals || []).map(gymMealRow).join('')}</div>
+    <button type="button" class="btn sm" id="gAddMeal">Add meal</button>
+    <label class="f" style="margin-top:18px">notes<textarea id="gNotes" rows="3">${esc(row.notes || '')}</textarea></label>
+    <div class="row" style="margin-top:18px"><button type="button" class="btn primary" id="gSave">Save day</button></div>
+  </div>`;
+}
+function readGymMeals(root) {
+  return $$('.meal-row', root).map(row => ({
+    id: row.dataset.id,
+    name: $('.m-name', row).value,
+    time: $('.m-time', row).value,
+    calories: $('.m-cal', row).value,
+    protein: $('.m-pro', row).value,
+  }));
+}
+function bindGymPanel(view) {
+  const fillHours = () => {
+    const start = $('#gStart').value, end = $('#gEnd').value;
+    if (!start || !end) return;
+    const [sh, sm] = start.split(':').map(Number);
+    const [eh, em] = end.split(':').map(Number);
+    let mins = (eh * 60 + em) - (sh * 60 + sm);
+    if (mins < 0) mins += 24 * 60;
+    $('#gHours').value = String(Math.round((mins / 60) * 100) / 100);
+  };
+  $('#gStart').oninput = fillHours;
+  $('#gEnd').oninput = fillHours;
+  $('#gAddMeal').onclick = () => { $('#gMeals').insertAdjacentHTML('beforeend', gymMealRow({})); };
+  $('#gMeals').onclick = (e) => {
+    const btn = e.target.closest('.m-del');
+    if (btn) btn.closest('.meal-row').remove();
+  };
+  $('#gSave').onclick = async () => {
+    try {
+      const saved = await gon.gym.save({
+        date: state.gymDay,
+        hours: $('#gHours').value,
+        start: $('#gStart').value,
+        end: $('#gEnd').value,
+        notes: $('#gNotes').value,
+        meals: readGymMeals(view),
+      });
+      state.gym = state.gym.filter(g => g.date !== state.gymDay);
+      if (!saved.removed) state.gym.push(saved);
+      toast('Gym day saved');
+      renderGym(view);
+    } catch (err) { toast(err.message || String(err)); }
+  };
 }
 async function addRecap(date) {
   const paths = await gon.recap.pick();
@@ -773,10 +894,10 @@ window.cj = {
   try {
     state.settings = await gon.settings.get();
     applyTheme(state.settings.theme || 'dark');
-    const [logs, accounts, playbook, days, education, motivation, recaps] = await Promise.all([
-      gon.logs.list(), gon.accounts.list(), gon.playbook.list(), gon.days.list(), gon.edu.list(), gon.motivation.list(), gon.recap.list(),
+    const [logs, accounts, playbook, days, gym, education, motivation, recaps] = await Promise.all([
+      gon.logs.list(), gon.accounts.list(), gon.playbook.list(), gon.days.list(), gon.gym.list(), gon.edu.list(), gon.motivation.list(), gon.recap.list(),
     ]);
-    state.logs = logs; state.accounts = accounts; state.playbook = playbook; state.days = days;
+    state.logs = logs; state.accounts = accounts; state.playbook = playbook; state.days = days; state.gym = gym;
     state.education = education; state.motivation = motivation; state.recaps = recaps;
     gon.app.version().then(v => { const el = $('#sideVer'); if (el) el.textContent = 'v' + v; }).catch(() => {});
     gon.updater.onStatus(s => { state.update = s; const pill = $('#updatePill'); if (pill) pill.hidden = s.status !== 'ready'; });

@@ -1,6 +1,10 @@
-# Cole's Journal (v1.4.1)
+# Cole's Journal (v1.5.0)
 
 A futures trading journal for colehys. Black, white, and grey, with a soft pastel on P&amp;L. Trades stay on this computer.
+
+## What's new in 1.5.0
+- **Gym** is a month calendar next to the P&amp;L calendar. A day with hours is tinted the same pastel green.
+- Each day stores hours (or a start and end time that fills the hours), a list of meals, and notes. The month header shows hours, sessions, average hours, and meals. Gym data lives in `gym.json`, apart from the trade log.
 
 ## What's new in 1.4.1
 - Positive P&amp;L, wins, and R are a light pastel green. Losses are a light pastel red. The rest of the app stays black, white, and grey.
@@ -82,9 +86,9 @@ You need your own **Bearer Token** from the X Developer Console (console.x.com).
 The installer and later updates use this same folder and do not delete it. To back up, copy that folder.
 
 ## Install / run
-- **Windows**: run `ColesJournal-Setup-1.4.1.exe`. It installs for the current user (no admin) and adds a desktop shortcut and a Start menu shortcut named Cole's Journal. The app is unsigned, so SmartScreen will show "Windows protected your PC". Click **More info → Run anyway**. After that, updates download in the background; click **Restart** on the Update ready pill to install them.
-- **macOS**: unzip `ColesJournal-1.4.1-mac-arm64.zip` (Apple Silicon) or `-mac-x64.zip` (Intel) and drag **Cole's Journal.app** to Applications. The app is unsigned and not notarized, so Gatekeeper blocks the first launch. Right-click the app, choose **Open**, then **Open** again, or go to System Settings → Privacy & Security → **Open Anyway**. If macOS says the app "is damaged", run `xattr -cr "/Applications/Cole's Journal.app"`.
-- **Linux**: `chmod +x ColesJournal-1.4.1-linux-x86_64.AppImage && ./ColesJournal-1.4.1-linux-x86_64.AppImage` (needs FUSE; otherwise add `--appimage-extract-and-run`).
+- **Windows**: run `ColesJournal-Setup-1.5.0.exe`. It installs for the current user (no admin) and adds a desktop shortcut and a Start menu shortcut named Cole's Journal. The app is unsigned, so SmartScreen will show "Windows protected your PC". Click **More info → Run anyway**. After that, updates download in the background; click **Restart** on the Update ready pill to install them.
+- **macOS**: unzip `ColesJournal-1.5.0-mac-arm64.zip` (Apple Silicon) or `-mac-x64.zip` (Intel) and drag **Cole's Journal.app** to Applications. The app is unsigned and not notarized, so Gatekeeper blocks the first launch. Right-click the app, choose **Open**, then **Open** again, or go to System Settings → Privacy & Security → **Open Anyway**. If macOS says the app "is damaged", run `xattr -cr "/Applications/Cole's Journal.app"`.
+- **Linux**: `chmod +x ColesJournal-1.5.0-linux-x86_64.AppImage && ./ColesJournal-1.5.0-linux-x86_64.AppImage` (needs FUSE; otherwise add `--appimage-extract-and-run`).
 - **From source (any OS)**: install Node 18+, then `npm install && npm start`.
 
 ## Develop / build
