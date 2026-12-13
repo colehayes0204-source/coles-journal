@@ -8,6 +8,7 @@ const { audioExtension, safeStoredAudioName, themeSongFileUrl, safeStoredBackgro
 const { shouldDismissEntrance, shouldReturnToStart } = require('../src/entrance-gate');
 const { normalizeLibrary, pickStartBackground, nextShuffleBackground, fallbackChain, normalizeSpeed } = require('../src/backgrounds');
 const { futuresPnl, rMultiple, report, propStatus, parseCsv, suggestMap, applyCsvMap, sessionFromTime } = require('../src/journal-math');
+const erik = require('../src/data/eriksChecklist');
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('  ✓ ' + name); };
@@ -429,6 +430,42 @@ function mockFetch(routes, calls) {
     assert.strictEqual(fs.readFileSync(logsPath, 'utf8'), before);
     assert.strictEqual(store.listLogs()[0].id, 'old');
     assert.ok(!fs.readFileSync(path.join(dir, 'gym.json'), 'utf8').includes('MNQ'));
+  });
+  await test('erik checklist stays gated and off the trade file until a verdict is saved', () => {
+    assert.strictEqual(erik.checklist.steps.length, 5);
+    assert.strictEqual(erik.checklist.redFlags.length, 24);
+    assert.strictEqual(erik.verdict({}), 'SKIP');
+    assert.strictEqual(erik.stepOpen(0, {}), true);
+    assert.strictEqual(erik.stepOpen(1, {}), false);
+    const step1 = {};
+    for (const item of erik.itemsOf(erik.checklist.steps[0])) step1[erik.itemKey('objective', item.id)] = true;
+    assert.strictEqual(erik.stepOpen(1, step1), true);
+    assert.strictEqual(erik.stepOpen(2, step1), false);
+    assert.strictEqual(erik.verdict(step1), 'SKIP');
+    const step2 = { ...step1 };
+    for (const item of erik.itemsOf(erik.checklist.steps[1])) step2[erik.itemKey('framework', item.id)] = true;
+    assert.strictEqual(erik.verdict(step2), 'Worth a shot');
+    assert.strictEqual(erik.stepOpen(4, step2), false);
+    const all = {};
+    for (const step of erik.checklist.steps) {
+      for (const item of erik.itemsOf(step)) all[erik.itemKey(step.id, item.id)] = true;
+    }
+    assert.strictEqual(erik.verdict(all), 'A+');
+    assert.strictEqual(erik.redFlagOn({}), false);
+    assert.strictEqual(erik.redFlagOn({ pattern: true }), true);
+    const dir = tmp();
+    const logsPath = path.join(dir, 'logs.json');
+    fs.writeFileSync(logsPath, JSON.stringify([{ id: 'old', date: '2026-11-01', instrument: 'MNQ', direction: 'long' }]));
+    const store = new Store(dir);
+    const before = fs.readFileSync(logsPath, 'utf8');
+    assert.deepStrictEqual(store.getErik(), { checks: {}, red: {} });
+    const saved = store.saveErik({ checks: { 'objective:reach': true, 'bad key': true }, red: { pattern: true, no: false } });
+    assert.deepStrictEqual(saved, { checks: { 'objective:reach': true }, red: { pattern: true } });
+    assert.strictEqual(fs.readFileSync(logsPath, 'utf8'), before);
+    assert.strictEqual(store.createLog({ date: '2026-12-13', instrument: 'MNQ', direction: 'long', erikVerdict: 'A+' }).erikVerdict, 'A+');
+    assert.strictEqual(store.createLog({ date: '2026-12-13', instrument: 'MES', direction: 'short', erikVerdict: 'maybe' }).erikVerdict, '');
+    assert.strictEqual(store.listLogs().find(l => l.id === 'old').instrument, 'MNQ');
+    assert.ok(!fs.readFileSync(path.join(dir, 'erik.json'), 'utf8').includes('MNQ'));
   });
   console.log(`\n${passed} tests passed`);
 })().catch(e => { console.error('FAILED:', e); process.exit(1); });

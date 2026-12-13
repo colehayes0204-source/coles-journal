@@ -61,6 +61,7 @@ class Store {
     this.playbookFile = path.join(dir, 'playbook.json');
     this.daysFile = path.join(dir, 'days.json');
     this.gymFile = path.join(dir, 'gym.json');
+    this.erikFile = path.join(dir, 'erik.json');
     this._backupOnce();
     this.videosDir = path.join(dir, 'videos');
     this.thumbsDir = path.join(dir, 'thumbs');
@@ -238,6 +239,7 @@ class Store {
       accountId: String(input.accountId || ''),
       playbookId: String(input.playbookId || ''),
       session: String(input.session || ''),
+      erikVerdict: cleanErikVerdict(input.erikVerdict),
     };
     for (const f of NUM_FIELDS) o[f] = toNum(input[f]);
     if (!o.session && o.time) o.session = sessionFromTime(o.time);
@@ -684,9 +686,35 @@ class Store {
     writeJSON(this.gymFile, days);
     return days.find(d => d.date === date) || { date, hours: null, start: '', end: '', notes: '', meals: [], removed: true };
   }
+
+  getErik() {
+    const raw = readJSON(this.erikFile, {});
+    return { checks: boolMap(raw && raw.checks), red: boolMap(raw && raw.red) };
+  }
+  saveErik(input) {
+    const next = {
+      checks: boolMap(input && input.checks),
+      red: boolMap(input && input.red),
+      updatedAt: Date.now(),
+    };
+    writeJSON(this.erikFile, next);
+    return { checks: next.checks, red: next.red };
+  }
 }
 
 const MENTOR_COLORS = ['#6ea8fe', '#e09f6d', '#7dcea0', '#d4a5d8', '#8fd0c6', '#e8c87a', '#f0a0a0', '#b0b7c3'];
+const ERIK_VERDICTS = ['SKIP', 'Worth a shot', 'A+'];
+function cleanErikVerdict(v) {
+  return ERIK_VERDICTS.includes(v) ? v : '';
+}
+function boolMap(o) {
+  const out = {};
+  if (!o || typeof o !== 'object') return out;
+  for (const [k, v] of Object.entries(o)) {
+    if (v === true && /^[a-z0-9:-]{1,80}$/i.test(k) && Object.keys(out).length < 200) out[k] = true;
+  }
+  return out;
+}
 function cleanClock(v) {
   const m = String(v || '').trim().match(/^(\d{1,2}):(\d{2})$/);
   if (!m) return '';

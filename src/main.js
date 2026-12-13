@@ -242,6 +242,8 @@ app.whenReady().then(() => {
   ipcMain.handle('days:save', (_e, row) => store.saveDay(row || {}));
   ipcMain.handle('gym:list', () => store.listGym());
   ipcMain.handle('gym:save', (_e, row) => store.saveGymDay(row || {}));
+  ipcMain.handle('erik:get', () => store.getErik());
+  ipcMain.handle('erik:save', (_e, row) => store.saveErik(row || {}));
   ipcMain.handle('csv:open', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Import trades', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv', 'txt'] }] });
     if (r.canceled || !r.filePaths[0]) return null;

@@ -13,13 +13,14 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 const math = window.journalMathApi;
 const PAGES = [
   ['home', 'Home'], ['trades', 'Trades'], ['analytics', 'Analytics'], ['calendar', 'Calendar'], ['gym', 'Gym'],
-  ['playbook', 'Playbook'], ['journal', 'Daily journal'], ['education', 'Education'], ['motivation', 'Motivation'],
+  ['playbook', 'Playbook'], ['erik', "Erik's Checklist"], ['journal', 'Daily journal'], ['education', 'Education'], ['motivation', 'Motivation'],
   ['accounts', 'Accounts'], ['import', 'Import'], ['settings', 'Settings'],
 ];
 const MISTAKES = ['Revenge', 'No setup', 'Chased', 'Early entry', 'Moved stop', 'Oversize', 'FOMO'];
 const EMOTIONS = ['Calm', 'Patient', 'Anxious', 'Frustrated', 'Confident', 'Tilt'];
 const state = {
   page: 'home', logs: [], accounts: [], playbook: [], days: [], gym: [], education: [], motivation: [], recaps: [],
+  erik: { checks: {}, red: {} },
   settings: null, accountId: 'all', q: '', detail: null, form: null, day: null, importText: '', importMap: null,
   update: { status: 'idle' },
 };
@@ -76,6 +77,7 @@ function go(page) {
   state.detail = null;
   renderNav();
   const view = $('#view');
+  view.onclick = null;
   view.innerHTML = '';
   try { renderPage(view); }
   catch (err) { console.log('[renderer] page', err && err.stack || err); view.innerHTML = `<div class="empty">This page hit an error. It was logged, and the rest of the app is still open.</div>`; }
@@ -87,6 +89,7 @@ function renderPage(view) {
   else if (state.page === 'calendar') renderCalendar(view);
   else if (state.page === 'gym') renderGym(view);
   else if (state.page === 'playbook') renderPlaybook(view);
+  else if (state.page === 'erik') renderErik(view);
   else if (state.page === 'journal') renderJournal(view);
   else if (state.page === 'education') renderEducation(view);
   else if (state.page === 'motivation') renderMotivation(view);
@@ -233,6 +236,7 @@ function mountDetail(l) {
     <p>${fieldLine('Qty', l.qty || 1)} ${fieldLine('Entry', l.entry)} ${fieldLine('Exit', l.exit)} ${fieldLine('Stop', l.stop)} ${fieldLine('Target', l.target)}</p>
     <p>${fieldLine('Fees', l.fees)} ${fieldLine('MAE', l.mae)} ${fieldLine('MFE', l.mfe)} ${fieldLine('Session', l.session)} ${fieldLine('Confidence', l.confidence)}</p>
     <p><b>Setup</b> ${esc(l.setup || '—')}</p>
+    <p><b>Erik</b> ${esc(l.erikVerdict || '—')}</p>
     <p><b>Mistakes</b> ${(l.mistakes || []).map(esc).join(', ') || '—'}</p>
     <p><b>Emotions</b> ${(l.emotions || []).map(esc).join(', ') || '—'}</p>
     <p>${esc(l.notes || '')}</p>
@@ -289,6 +293,10 @@ function openTradeForm(existing) {
     <datalist id="setupList">${setups}</datalist>
     <div class="form-block"><div class="kicker">mistakes</div><div class="chips" id="fMist">${MISTAKES.map(m => `<button type="button" data-m="${esc(m)}" class="${(l.mistakes || []).includes(m) ? 'on' : ''}">${esc(m)}</button>`).join('')}</div></div>
     <div class="form-block"><div class="kicker">emotions</div><div class="chips" id="fEmo">${EMOTIONS.map(m => `<button type="button" data-e="${esc(m)}" class="${(l.emotions || []).includes(m) ? 'on' : ''}">${esc(m)}</button>`).join('')}</div></div>
+    <div class="form-block"><div class="row between" style="align-items:flex-end">
+      <label class="f" style="max-width:280px">erik checklist<select id="fErik"><option value="">—</option>${['SKIP', 'Worth a shot', 'A+'].map(v => `<option value="${v}" ${l.erikVerdict === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <button type="button" class="btn sm" id="fErikFill">Use current</button>
+    </div></div>
     <label class="f" style="margin-top:18px">notes<textarea id="fNotes" rows="3">${esc(l.notes || '')}</textarea></label>
     <div id="fPreview" class="kicker" style="margin-top:14px"></div>
     <div class="row" style="margin-top:22px"><button type="button" class="btn primary" id="saveTrade">Save trade</button><button type="button" class="btn ghost" id="cancelTrade">Cancel</button></div>
@@ -302,6 +310,11 @@ function openTradeForm(existing) {
     $('#fPreview').innerHTML = 'Auto P&L ' + pnlBit + ' · R ' + rBit + (draft.session ? ' · ' + esc(draft.session) : '');
   };
   $$('#modal input, #modal select').forEach(el => el.oninput = preview);
+  $('#fErikFill').onclick = () => {
+    const api = window.eriksChecklistApi;
+    if (!api) return;
+    $('#fErik').value = api.verdict(state.erik && state.erik.checks);
+  };
   $$('#fMist button').forEach(b => b.onclick = () => b.classList.toggle('on'));
   $$('#fEmo button').forEach(b => b.onclick = () => b.classList.toggle('on'));
   preview();
@@ -333,6 +346,7 @@ function readForm() {
     direction: $('#fSide').value, qty: $('#fQty').value, entry: $('#fEntry').value, exit: $('#fExit').value,
     stop: $('#fStop').value, target: $('#fTarget').value, fees: $('#fFees').value, mae: $('#fMae').value, mfe: $('#fMfe').value,
     confidence: $('#fConf').value, setup: $('#fSetup').value.trim(), notes: $('#fNotes').value, mistakes, emotions,
+    erikVerdict: $('#fErik').value,
     pnl: pnlRaw, followedPlan: mistakes.length ? false : null, rulesBroken: mistakes,
   };
 }
@@ -536,6 +550,76 @@ async function addRecap(date) {
   toast('Recap added');
 }
 
+function renderErik(view) {
+  const api = window.eriksChecklistApi;
+  if (!api) { view.innerHTML = '<div class="empty">The checklist did not load.</div>'; return; }
+  const pack = api.checklist;
+  const checks = (state.erik && state.erik.checks) || {};
+  const red = (state.erik && state.erik.red) || {};
+  const verdict = api.verdict(checks);
+  const toneCls = verdict === 'SKIP' ? 'neg' : verdict === 'A+' ? 'pos' : '';
+  const redOn = api.redFlagOn(red);
+  const scroll = view.scrollTop;
+  const steps = pack.steps.map((step, index) => {
+    const open = api.stepOpen(index, checks);
+    const items = api.itemsOf(step);
+    const done = items.filter(item => checks[api.itemKey(step.id, item.id)]).length;
+    const body = step.groups
+      ? step.groups.map(group => `<div class="step-group"><div class="kicker">${esc(group.title)}</div>${group.note ? `<div class="tiny muted" style="margin-top:6px">${esc(group.note)}</div>` : ''}${group.items.map(item => erikCheck(step, item, open, checks, api)).join('')}</div>`).join('')
+      : items.map(item => erikCheck(step, item, open, checks, api)).join('');
+    return `<section class="card step${open ? '' : ' locked'}" data-step="${esc(step.id)}">
+      <div class="row between"><div class="kicker">step ${step.n} · ${esc(step.kicker)}${open ? '' : ' · [locked]'}</div><div class="kicker">${done}/${items.length}</div></div>
+      <h2 style="margin-top:8px">${esc(step.title)}</h2>
+      <div class="tiny muted" style="margin-bottom:8px">${esc(step.question)}</div>
+      ${body}
+    </section>`;
+  }).join('');
+  const reds = pack.redFlags.map(flag => `<button type="button" class="flag${red[flag.id] ? ' on' : ''}" data-flag="${esc(flag.id)}">${esc(flag.text)}</button>`).join('');
+  const greens = pack.greenFlags.map(flag => `<div class="green-flag">${esc(flag.text)}</div>`).join('');
+  const rules = pack.rules.map(rule => `<li>${esc(rule)}</li>`).join('');
+  view.innerHTML = `<div class="page-head"><div><div class="kicker">// ${esc(pack.subtitle.toLowerCase())}</div><h1>${esc(pack.title)}.</h1><div class="sub">Never move on until the current step is fully present. No objective or no framework is a skip.</div></div>
+    <div class="row"><button type="button" class="btn sm" id="erikSource">Source</button><button type="button" class="btn sm" id="erikReset">Reset</button></div></div>
+    <div class="verdict"><div class="kicker">verdict</div><b class="${toneCls}">${esc(verdict)}</b>${redOn ? '<div class="warn mono">[red flag] a toggled red flag means don\'t trade</div>' : ''}</div>
+    ${steps}
+    <div class="grid-2 flag-grid" style="margin-top:8px">
+      <div class="card"><div class="kicker">don\'t trade · low probability</div><h2 style="margin-top:8px">Red flags</h2>${reds}</div>
+      <div class="card"><div class="kicker">high probability</div><h2 style="margin-top:8px">Green flags</h2>${greens}</div>
+    </div>
+    <div class="card" style="margin-top:16px"><div class="kicker">reference</div><h2 style="margin-top:8px">Key rules</h2><ul>${rules}</ul></div>
+    <div class="card" style="margin-top:16px"><div class="kicker">probabilities</div><p style="margin:10px 0 0">${esc(pack.probabilities)}</p></div>`;
+  view.scrollTop = scroll;
+  $('#erikSource').onclick = () => gon.app.openExternal(pack.source);
+  $('#erikReset').onclick = () => { state.erik = { checks: {}, red: {} }; renderErik(view); saveErik(); };
+  view.onclick = (e) => {
+    const check = e.target.closest('.check');
+    if (check && !check.closest('.step.locked')) {
+      state.erik = { checks: flipBool(checks, check.dataset.key), red: { ...red } };
+      renderErik(view);
+      saveErik();
+      return;
+    }
+    const flag = e.target.closest('.flag');
+    if (flag) {
+      state.erik = { checks: { ...checks }, red: flipBool(red, flag.dataset.flag) };
+      renderErik(view);
+      saveErik();
+    }
+  };
+}
+function erikCheck(step, item, open, checks, api) {
+  const key = api.itemKey(step.id, item.id);
+  const on = checks[key] ? ' on' : '';
+  return `<button type="button" class="check${on}" data-key="${esc(key)}" ${open ? '' : 'tabindex="-1"'}><span class="box"></span><span>${esc(item.text)}</span></button>`;
+}
+function flipBool(map, key) {
+  const next = { ...map };
+  if (next[key]) delete next[key];
+  else next[key] = true;
+  return next;
+}
+function saveErik() {
+  gon.erik.save(state.erik).catch(err => toast(err.message || String(err)));
+}
 function renderPlaybook(view) {
   const cards = state.playbook.map(p => {
     const logs = filteredLogs().filter(l => (l.setup || '').toLowerCase() === p.name.toLowerCase());
@@ -894,10 +978,11 @@ window.cj = {
   try {
     state.settings = await gon.settings.get();
     applyTheme(state.settings.theme || 'dark');
-    const [logs, accounts, playbook, days, gym, education, motivation, recaps] = await Promise.all([
-      gon.logs.list(), gon.accounts.list(), gon.playbook.list(), gon.days.list(), gon.gym.list(), gon.edu.list(), gon.motivation.list(), gon.recap.list(),
+    const [logs, accounts, playbook, days, gym, education, motivation, recaps, erik] = await Promise.all([
+      gon.logs.list(), gon.accounts.list(), gon.playbook.list(), gon.days.list(), gon.gym.list(), gon.edu.list(), gon.motivation.list(), gon.recap.list(), gon.erik.get(),
     ]);
     state.logs = logs; state.accounts = accounts; state.playbook = playbook; state.days = days; state.gym = gym;
+    state.erik = erik && erik.checks ? erik : { checks: {}, red: {} };
     state.education = education; state.motivation = motivation; state.recaps = recaps;
     gon.app.version().then(v => { const el = $('#sideVer'); if (el) el.textContent = 'v' + v; }).catch(() => {});
     gon.updater.onStatus(s => { state.update = s; const pill = $('#updatePill'); if (pill) pill.hidden = s.status !== 'ready'; });
