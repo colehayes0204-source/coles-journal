@@ -63,19 +63,47 @@ function cashReport(data, asOfMonth) {
   const paid = sum(paidItems);
   return { spent, payouts: paid, net: Math.round((paid - spent) * 100) / 100, byAccount, byMonth };
 }
+function finite(v) {
+  if (v === '' || v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
 function accountProgress(account) {
-  const size = Number(account && account.size);
-  const balance = Number(account && account.balance);
-  const target = Number(account && account.profitTarget);
-  const dd = Number(account && account.drawdownLimit);
-  const out = { toTarget: null, room: null };
-  if (Number.isFinite(size) && Number.isFinite(balance) && Number.isFinite(target) && target > 0) {
+  account = account || {};
+  const size = finite(account.size);
+  const balance = finite(account.balance);
+  const target = finite(account.profitTarget);
+  const dd = finite(account.drawdownLimit);
+  const high = finite(account.highBalance);
+  const stop = finite(account.trailStop);
+  const type = account.drawdownType === 'static' || account.drawdownType === 'trailing' ? account.drawdownType : '';
+  const out = { toTarget: null, room: null, floor: null, type, explain: '' };
+  if (size != null && balance != null && target != null && target > 0) {
     out.toTarget = Math.round((balance - size) * 100) / 100;
     out.target = target;
   }
-  if (Number.isFinite(size) && Number.isFinite(balance) && Number.isFinite(dd) && dd > 0) {
-    out.room = Math.round((balance - (size - dd)) * 100) / 100;
-    out.floor = Math.round((size - dd) * 100) / 100;
+  if (type === 'static') {
+    if (size != null && balance != null && dd != null && dd > 0) {
+      out.floor = Math.round((size - dd) * 100) / 100;
+      out.room = Math.round((balance - out.floor) * 100) / 100;
+      out.explain = 'Static drawdown. The line stays at starting size minus the drawdown limit. Room is the current balance minus that line. This is from the numbers you entered, not a firm figure.';
+    } else {
+      out.explain = 'Static drawdown needs starting size, current balance, and the drawdown limit. Room is not shown until those are entered.';
+    }
+  } else if (type === 'trailing') {
+    if (balance != null && dd != null && dd > 0 && high != null) {
+      let floor = high - dd;
+      if (stop != null) floor = Math.min(floor, stop);
+      out.floor = Math.round(floor * 100) / 100;
+      out.room = Math.round((balance - out.floor) * 100) / 100;
+      out.explain = stop != null
+        ? 'Trailing drawdown. The line is the highest balance you entered minus the drawdown limit, and it will not rise above the level where trailing stops. Room is the current balance minus that line. This is from the numbers you entered, not a firm figure.'
+        : 'Trailing drawdown. The line is the highest balance you entered minus the drawdown limit. Room is the current balance minus that line. This is from the numbers you entered, not a firm figure.';
+    } else {
+      out.explain = 'Trailing drawdown needs current balance, the highest balance, and the drawdown limit. Room is not shown until those are entered.';
+    }
+  } else {
+    out.explain = 'Drawdown type is not set, so room to drawdown is not calculated.';
   }
   return out;
 }

@@ -61,7 +61,6 @@ class Store {
     this.playbookFile = path.join(dir, 'playbook.json');
     this.daysFile = path.join(dir, 'days.json');
     this.gymFile = path.join(dir, 'gym.json');
-    this.erikFile = path.join(dir, 'erik.json');
     this.checklistFile = path.join(dir, 'checklist.json');
     this.conceptFile = path.join(dir, 'concept-shots.json');
     this.conceptDir = path.join(dir, 'concept-shots');
@@ -252,7 +251,6 @@ class Store {
       accountId: String(input.accountId || ''),
       playbookId: String(input.playbookId || ''),
       session: String(input.session || ''),
-      erikVerdict: cleanErikVerdict(input.erikVerdict),
       sequence: String(input.sequence || '').slice(0, 160),
       checklist: cleanChecklistSnap(input.checklist),
       offPlan: input.offPlan === true,
@@ -732,20 +730,6 @@ class Store {
     return days.find(d => d.date === date) || { date, hours: null, start: '', end: '', notes: '', meals: [], removed: true };
   }
 
-  getErik() {
-    const raw = readJSON(this.erikFile, {});
-    return { checks: boolMap(raw && raw.checks), red: boolMap(raw && raw.red) };
-  }
-  saveErik(input) {
-    const next = {
-      checks: boolMap(input && input.checks),
-      red: boolMap(input && input.red),
-      updatedAt: Date.now(),
-    };
-    writeJSON(this.erikFile, next);
-    return { checks: next.checks, red: next.red };
-  }
-
   listFlow() {
     const rows = readJSON(this.flowFile, []);
     return Array.isArray(rows) ? rows : [];
@@ -851,10 +835,6 @@ class Store {
 }
 
 const MENTOR_COLORS = ['#6ea8fe', '#e09f6d', '#7dcea0', '#d4a5d8', '#8fd0c6', '#e8c87a', '#f0a0a0', '#b0b7c3'];
-const ERIK_VERDICTS = ['SKIP', 'Worth a shot', 'A+'];
-function cleanErikVerdict(v) {
-  return ERIK_VERDICTS.includes(v) ? v : '';
-}
 function moneyNum(v) {
   const n = Number(v);
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
@@ -872,6 +852,9 @@ function cleanFunded(input) {
     balance: moneyNum(input.balance),
     profitTarget: moneyNum(input.profitTarget),
     drawdownLimit: moneyNum(input.drawdownLimit),
+    drawdownType: ['static', 'trailing'].includes(input.drawdownType) ? input.drawdownType : '',
+    highBalance: input.highBalance === '' || input.highBalance == null ? null : moneyNum(input.highBalance),
+    trailStop: input.trailStop === '' || input.trailStop == null ? null : moneyNum(input.trailStop),
     notes: String(input.notes || '').slice(0, 2000),
     current: input.current === true,
   };
@@ -1008,10 +991,7 @@ function cleanAccount(input) {
   };
 }
 function defaultPlaybook() {
-  return [
-    { id: 'gxt', name: 'GxT', notes: 'TTrades fractal model. Higher-timeframe bias, then the fractal entry.', rules: ['Higher-timeframe bias is clear', 'Fractal confirms the entry', 'Stop sits beyond the swing', 'Target is the next pool of liquidity'] },
-    { id: 'accurate', name: 'Accurate Trades', notes: 'AccurateTradez model. Wait for the setup. Do not chase.', rules: ['Model is present', 'No chase after the move', 'Size matches the account rules'] },
-  ];
+  return [];
 }
 function cleanPlay(input) {
   const rules = Array.isArray(input.rules) ? input.rules.map(r => String(r).trim()).filter(Boolean).slice(0, 20) : String(input.rules || '').split('\n').map(r => r.trim()).filter(Boolean).slice(0, 20);

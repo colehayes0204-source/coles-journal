@@ -49,7 +49,6 @@ contextBridge.exposeInMainWorld('gon', {
   playbook: { list: () => inv('playbook:list'), save: row => inv('playbook:save', row), remove: id => inv('playbook:delete', id) },
   days: { list: () => inv('days:list'), save: row => inv('days:save', row) },
   gym: { list: () => inv('gym:list'), save: row => inv('gym:save', row) },
-  erik: { get: () => inv('erik:get'), save: row => inv('erik:save', row) },
   checklist: { list: () => inv('checklist:list'), save: row => inv('checklist:save', row) },
   playbookNotes: { get: () => inv('playbookNotes:get'), save: text => inv('playbookNotes:save', text) },
   concept: { list: () => inv('concept:list'), add: concept => inv('concept:add', concept), remove: id => inv('concept:remove', id) },

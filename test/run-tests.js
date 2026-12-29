@@ -8,7 +8,6 @@ const { audioExtension, safeStoredAudioName, themeSongFileUrl, safeStoredBackgro
 const { shouldDismissEntrance, shouldReturnToStart } = require('../src/entrance-gate');
 const { normalizeLibrary, pickStartBackground, nextShuffleBackground, fallbackChain, normalizeSpeed } = require('../src/backgrounds');
 const { futuresPnl, rMultiple, report, propStatus, parseCsv, suggestMap, applyCsvMap, sessionFromTime } = require('../src/journal-math');
-const erik = require('../src/data/eriksChecklist');
 const accurate = require('../src/data/accuratePlaybook');
 const desk = require('../src/desk-math');
 const fresh = require('../src/fresh-start');
@@ -434,41 +433,27 @@ function mockFetch(routes, calls) {
     assert.strictEqual(store.listLogs()[0].id, 'old');
     assert.ok(!fs.readFileSync(path.join(dir, 'gym.json'), 'utf8').includes('MNQ'));
   });
-  await test('erik checklist stays gated and off the trade file until a verdict is saved', () => {
-    assert.strictEqual(erik.checklist.steps.length, 5);
-    assert.strictEqual(erik.checklist.redFlags.length, 24);
-    assert.strictEqual(erik.verdict({}), 'SKIP');
-    assert.strictEqual(erik.stepOpen(0, {}), true);
-    assert.strictEqual(erik.stepOpen(1, {}), false);
-    const step1 = {};
-    for (const item of erik.itemsOf(erik.checklist.steps[0])) step1[erik.itemKey('objective', item.id)] = true;
-    assert.strictEqual(erik.stepOpen(1, step1), true);
-    assert.strictEqual(erik.stepOpen(2, step1), false);
-    assert.strictEqual(erik.verdict(step1), 'SKIP');
-    const step2 = { ...step1 };
-    for (const item of erik.itemsOf(erik.checklist.steps[1])) step2[erik.itemKey('framework', item.id)] = true;
-    assert.strictEqual(erik.verdict(step2), 'Worth a shot');
-    assert.strictEqual(erik.stepOpen(4, step2), false);
-    const all = {};
-    for (const step of erik.checklist.steps) {
-      for (const item of erik.itemsOf(step)) all[erik.itemKey(step.id, item.id)] = true;
-    }
-    assert.strictEqual(erik.verdict(all), 'A+');
-    assert.strictEqual(erik.redFlagOn({}), false);
-    assert.strictEqual(erik.redFlagOn({ pattern: true }), true);
-    const dir = tmp();
-    const logsPath = path.join(dir, 'logs.json');
-    fs.writeFileSync(logsPath, JSON.stringify([{ id: 'old', date: '2026-11-01', instrument: 'MNQ', direction: 'long' }]));
-    const store = new Store(dir);
-    const before = fs.readFileSync(logsPath, 'utf8');
-    assert.deepStrictEqual(store.getErik(), { checks: {}, red: {} });
-    const saved = store.saveErik({ checks: { 'objective:reach': true, 'bad key': true }, red: { pattern: true, no: false } });
-    assert.deepStrictEqual(saved, { checks: { 'objective:reach': true }, red: { pattern: true } });
-    assert.strictEqual(fs.readFileSync(logsPath, 'utf8'), before);
-    assert.strictEqual(store.createLog({ date: '2026-12-13', instrument: 'MNQ', direction: 'long', erikVerdict: 'A+' }).erikVerdict, 'A+');
-    assert.strictEqual(store.createLog({ date: '2026-12-13', instrument: 'MES', direction: 'short', erikVerdict: 'maybe' }).erikVerdict, '');
-    assert.strictEqual(store.listLogs().find(l => l.id === 'old').instrument, 'MNQ');
-    assert.ok(!fs.readFileSync(path.join(dir, 'erik.json'), 'utf8').includes('MNQ'));
+  await test('built-in teaching stays on the three Accurate Tradez videos', () => {
+    const root = path.join(__dirname, '..', 'src');
+    const hits = [];
+    const walk = (dir) => {
+      for (const name of fs.readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (fs.statSync(full).isDirectory()) walk(full);
+        else if (/\.(js|html|css)$/.test(name)) {
+          const text = fs.readFileSync(full, 'utf8');
+          if (/Erik|eriksChecklist|How to Stop Pattern|erikVerdict|GxT|TTrades/.test(text)) hits.push(full);
+        }
+      }
+    };
+    walk(root);
+    assert.deepStrictEqual(hits, []);
+    assert.strictEqual(accurate.VIDEOS.M.id, '80j1W2haLRQ');
+    assert.strictEqual(accurate.VIDEOS.R.id, '-JqGqGk8D4Y');
+    assert.strictEqual(accurate.VIDEOS.B.id, 'xG3KVSNXdKE');
+    const store = new Store(tmp());
+    assert.deepStrictEqual(store.listPlaybook(), []);
+    assert.strictEqual(store.createLog({ date: '2026-12-13', instrument: 'MNQ', direction: 'long' }).erikVerdict, undefined);
   });
   await test('office checklist and notes leave existing trades untouched', () => {
     assert.strictEqual(accurate.CHECKLIST.length, 14);
@@ -553,7 +538,7 @@ function mockFetch(routes, calls) {
     const cash = require('../src/cash-math');
     const dir = tmp();
     const store = new Store(dir);
-    const acct = store.saveAccount({ nickname: 'DEMO eval', firm: 'Demo firm', size: 50000, balance: 50800, profitTarget: 3000, drawdownLimit: 2000, stage: 'evaluation', current: true, startDate: '2026-12-01' });
+    const acct = store.saveAccount({ nickname: 'DEMO eval', firm: 'Demo firm', size: 50000, balance: 50800, profitTarget: 3000, drawdownLimit: 2000, drawdownType: 'static', stage: 'evaluation', current: true, startDate: '2026-12-01' });
     store.saveExpense({ accountId: acct.id, accountName: acct.nickname, date: '2026-12-02', category: 'evaluation', amount: 150, note: 'DEMO' });
     store.saveExpense({ accountId: '', date: '2026-12-03', category: 'data', amount: 40, note: 'DEMO data' });
     const fee = store.saveFee({ accountId: acct.id, accountName: acct.nickname, startMonth: '2026-11', amount: 100, category: 'subscription' });
@@ -570,6 +555,7 @@ function mockFetch(routes, calls) {
     const progress = cash.accountProgress(acct);
     assert.strictEqual(progress.toTarget, 800);
     assert.strictEqual(progress.room, 2800);
+    assert.strictEqual(progress.floor, 48000);
     store.createLog({ date: '2026-12-11', instrument: 'ES', direction: 'long', accountId: acct.id, entry: 10, stop: 9, exit: 12 });
     store.deleteAccount(acct.id);
     assert.strictEqual(store.listAccounts().length, 0);
@@ -586,6 +572,27 @@ function mockFetch(routes, calls) {
     assert.strictEqual(imported.length, 1);
     assert.strictEqual(imported[0].nickname, 'Old 50k');
     assert.strictEqual(store.listLogs().some(l => l.id === 'old-trade'), false);
+  });
+  await test('drawdown room follows static, trailing, and missing inputs', () => {
+    const cash = require('../src/cash-math');
+    const unset = cash.accountProgress({ size: 50000, balance: 50800, drawdownLimit: 2000 });
+    assert.strictEqual(unset.room, null);
+    const missingStatic = cash.accountProgress({ drawdownType: 'static', balance: 50800, drawdownLimit: 2000 });
+    assert.strictEqual(missingStatic.room, null);
+    const stat = cash.accountProgress({ drawdownType: 'static', size: 50000, balance: 50800, drawdownLimit: 2000 });
+    assert.strictEqual(stat.floor, 48000);
+    assert.strictEqual(stat.room, 2800);
+    const missingTrail = cash.accountProgress({ drawdownType: 'trailing', balance: 51200, drawdownLimit: 2000 });
+    assert.strictEqual(missingTrail.room, null);
+    const trail = cash.accountProgress({ drawdownType: 'trailing', balance: 51200, highBalance: 52000, drawdownLimit: 2000 });
+    assert.strictEqual(trail.floor, 50000);
+    assert.strictEqual(trail.room, 1200);
+    const locked = cash.accountProgress({ drawdownType: 'trailing', balance: 51200, highBalance: 53000, drawdownLimit: 2000, trailStop: 50000 });
+    assert.strictEqual(locked.floor, 50000);
+    assert.strictEqual(locked.room, 1200);
+    const stillTrailing = cash.accountProgress({ drawdownType: 'trailing', balance: 51200, highBalance: 51500, drawdownLimit: 2000, trailStop: 50000 });
+    assert.strictEqual(stillTrailing.floor, 49500);
+    assert.strictEqual(stillTrailing.room, 1700);
   });
   await test('fresh start backs up, resets once, restores, and leaves data alone if the copy fails', () => {
     const dir = tmp();
@@ -625,6 +632,23 @@ function mockFetch(routes, calls) {
     assert.strictEqual(resumed.resumed, true);
     assert.strictEqual(fs.existsSync(path.join(resume, 'logs.json')), false);
     assert.strictEqual(fs.readFileSync(path.join(backup, 'logs.json'), 'utf8'), 'saved');
+    const old = tmp();
+    fs.writeFileSync(path.join(old, 'logs.json'), JSON.stringify([{ id: 'kept', instrument: 'MNQ' }]));
+    fs.writeFileSync(path.join(old, 'erik.json'), JSON.stringify({ checks: { old: true } }));
+    fs.writeFileSync(path.join(old, 'playbook.json'), JSON.stringify([{ id: 'gxt', name: 'GxT' }]));
+    const backed = fresh.runFreshStart(old, new Date('2026-12-29T16:00:00Z'));
+    assert.strictEqual(backed.status, 'reset');
+    const backupErik = fs.readFileSync(path.join(backed.backup, 'erik.json'), 'utf8');
+    const restoredOld = fresh.restoreBackup(old, backed.backup);
+    assert.strictEqual(restoredOld.ok, true);
+    assert.ok(fs.readFileSync(path.join(old, 'logs.json'), 'utf8').includes('kept'));
+    assert.strictEqual(fs.readFileSync(path.join(backed.backup, 'erik.json'), 'utf8'), backupErik);
+    const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
+    assert.ok(!html.includes('eriksChecklist'));
+    assert.ok(!app.includes('Erik'));
+    const live = new Store(old);
+    assert.strictEqual(live.listLogs()[0].id, 'kept');
   });
   console.log(`\n${passed} tests passed`);
 })().catch(e => { console.error('FAILED:', e); process.exit(1); });

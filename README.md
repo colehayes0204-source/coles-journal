@@ -1,12 +1,18 @@
-# Cole's Journal (v1.9.0)
+# Cole's Journal (v1.10.0)
 
 A futures trading journal for colehys. The title screen puts the rule streak first. Today is a gated daily flow. Trades stay on this computer.
+
+## What's new in 1.10.0
+- Teaching content is only from the three Accurate Tradez videos. Other built-in checklists and suggested models are gone.
+- The title screen keeps the looping terminal motion visible, with the rule streak as the focal point.
+- Accounts can use static drawdown, trailing drawdown, or no drawdown type. Expenses and payouts have separate forms.
 
 ## What's new in 1.9.0
 - Title screen shows rule streak, winning-day streak, and month R, with one next action. A looping canvas sits behind the screen. It is decoration, not a market.
 - Today is gated: prep, then trade or no trade, then log, then review. A trade taken before prep is marked off plan.
 - Accounts tracks funded accounts, expenses, monthly fees, and payouts. Cash totals stay separate from trading P&L.
-- Education is a set of short lessons from the Accurate Tradez notes, with diagrams. My Rules holds the editable plan. Rule checks on a trade start unanswered.
+- Education is a set of short lessons from the three Accurate Tradez videos, with diagrams inside the lessons they explain. My Rules holds the editable plan. Rule checks on a trade start unanswered.
+- Built-in teaching comes only from those Accurate Tradez videos.
 - XP, levels, and achievements are gone.
 - On first launch of this rebuild, the old journal is copied to a dated backup and verified before the live folder starts empty. Settings can restore that backup or open its folder. The app never deletes the backup.
 - The app still opens in light mode, even if dark was saved.
@@ -21,8 +27,7 @@ A futures trading journal for colehys. The title screen puts the rule streak fir
 - A saved dark theme stays dark. A fresh install opens in the light office.
 
 ## What's new in 1.6.0
-- **Erik's Checklist** is a five-step gate from "How to Stop Pattern Trading". A step stays locked until the one before it is complete. The verdict is SKIP, Worth a shot, or A+.
-- Red flags can be toggled and warn on the verdict. Green flags, key rules, and the probabilities note sit on the same page. The checklist is saved in `erik.json`. A trade can store the current verdict.
+- A gated checklist lived here in earlier builds. It is no longer part of the app.
 
 ## What's new in 1.5.0
 - **Gym** is a month calendar next to the P&amp;L calendar. A day with hours is tinted the same pastel green.
