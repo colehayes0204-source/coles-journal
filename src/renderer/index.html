@@ -1,47 +1,30 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' gon: journal-media: data:; media-src 'self' gon: journal-media: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'; frame-src https://www.youtube.com https://www.youtube-nocookie.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' gon: journal-media: data:; media-src 'self' gon: journal-media: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'">
 <title>Cole's Journal</title>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
-<div class="shell">
-  <aside class="side">
-    <div class="brand"><img src="assets/gon-portrait.jpg" alt=""><div><b>Cole's Journal</b><span class="muted" id="sideAcct">all accounts</span></div></div>
-    <nav class="nav" id="nav"></nav>
-    <div class="side-foot">
-      <button type="button" class="acct-btn" id="acctBtn">All accounts</button>
-      <div class="muted tiny" id="sideVer"></div>
-    </div>
-  </aside>
-  <div class="workspace">
-    <header class="top">
-      <div class="cycle">
-        <div class="kicker">// daily cycle · new york time</div>
-        <div class="time" id="topClock">time —</div>
-        <div class="status" id="topSession">[between sessions]</div>
-      </div>
-      <span class="grow"></span>
-      <button type="button" class="search" id="searchBtn"><span>search</span><kbd>/</kbd></button>
-      <button type="button" class="icon-btn" id="themeBtn" title="Light or dark">◐</button>
-      <button type="button" class="btn primary" id="newTradeBtn">Log a trade</button>
-    </header>
-    <main id="view"></main>
-  </div>
+<body data-motion="full">
+<div class="reveal" id="reveal" hidden><span>Cole's Journal</span><button type="button" class="btn" id="skipReveal">Skip</button></div>
+<div class="app">
+  <header class="top">
+    <button type="button" class="brand" data-go="title">Cole's Journal</button>
+    <nav id="nav"><i id="navInk" aria-hidden="true"></i></nav>
+    <button type="button" class="btn primary" id="logBtn">Log a trade</button>
+  </header>
+  <main id="view"></main>
 </div>
 <div class="modal" id="modal" hidden></div>
-<div class="palette" id="palette" hidden>
-  <input id="paletteQ" placeholder="Jump to a page or action" autocomplete="off">
-  <div id="paletteList"></div>
-</div>
 <div class="toast" id="toast"></div>
-<div class="update-pill" id="updatePill" hidden><span>Update ready</span><button type="button" class="btn primary sm" id="updateRestart">Restart</button></div>
-<script src="../data/eriksChecklist.js"></script>
+<div class="moment" id="moment" hidden></div>
+<div class="lightbox" id="lightbox" hidden><button type="button" class="btn" id="lightboxClose">Close</button><img id="lightboxImg" alt=""></div>
+<div class="update-pill" id="updatePill" hidden><span>Update ready</span><button type="button" class="btn primary" id="updateRestart">Restart</button></div>
 <script src="../journal-math.js"></script>
-<script src="../media-path.js"></script>
-<script src="../sessions.js"></script>
+<script src="../desk-math.js"></script>
+<script src="../cash-math.js"></script>
+<script src="../data/accuratePlaybook.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

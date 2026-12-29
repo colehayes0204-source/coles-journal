@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { Store, computeStats, youtubeId } = require('./store');
+const { runFreshStart, restoreBackup } = require('./fresh-start');
 
 // Let the entrance theme song start without a click. Must be set before ready.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -38,6 +39,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let win, store;
+let freshStart = { status: 'already' };
 let crashAt = 0;
 let userQuit = false;
 
@@ -152,12 +154,15 @@ function createWindow() {
   const sized = /^(\d+)x(\d+)$/.exec(process.env.GON_SIZE || '');
   win = new BrowserWindow({
     width: sized ? Number(sized[1]) : 1440, height: sized ? Number(sized[2]) : 900, minWidth: 1000, minHeight: 660,
-    backgroundColor: '#000000', title: "Cole's Journal",
+    backgroundColor: '#f4f4f2', title: "Cole's Journal",
     icon: path.join(__dirname, 'renderer', 'assets', 'icon.png'),
     autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: process.env.GON_TAB ? { tab: process.env.GON_TAB } : {} });
+  const query = {};
+  if (process.env.GON_TAB) query.tab = process.env.GON_TAB;
+  if (process.env.GON_SHOT) query.shot = '1';
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query });
   win.once('ready-to-show', () => { if (!process.env.GON_SHOT) win.maximize(); win.show(); });
   // Test hook: GON_SHOT=<file.png> captures the window after load, then quits.
   if (process.env.GON_SHOT) {
@@ -200,12 +205,15 @@ win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) she
 
 app.whenReady().then(() => {
   migrateLegacyData();
+  freshStart = runFreshStart(app.getPath('userData'));
+  if (freshStart.status === 'failed') mainLog('fresh start failed: ' + freshStart.error);
+  else mainLog('fresh start ' + freshStart.status + (freshStart.backup ? ' ' + freshStart.backup : ''));
   store = new Store(app.getPath('userData'));
 
   // gon://shots/<file> and gon://media/<file> serve images from the data folder only
   protocol.handle('gon', (req) => {
     const u = new URL(req.url);
-    const bases = { shots: store.shotsDir, media: store.mediaDir, videos: store.videosDir, thumbs: store.thumbsDir };
+    const bases = { shots: store.shotsDir, media: store.mediaDir, videos: store.videosDir, thumbs: store.thumbsDir, concept: store.conceptDir };
     const base = bases[u.hostname];
     if (!base) return new Response('not found', { status: 404 });
     const file = path.join(base, path.basename(decodeURIComponent(u.pathname)));
@@ -242,8 +250,53 @@ app.whenReady().then(() => {
   ipcMain.handle('days:save', (_e, row) => store.saveDay(row || {}));
   ipcMain.handle('gym:list', () => store.listGym());
   ipcMain.handle('gym:save', (_e, row) => store.saveGymDay(row || {}));
-  ipcMain.handle('erik:get', () => store.getErik());
-  ipcMain.handle('erik:save', (_e, row) => store.saveErik(row || {}));
+  ipcMain.handle('checklist:list', () => store.listChecklist());
+  ipcMain.handle('checklist:save', (_e, row) => store.saveChecklistDay(row || {}));
+  ipcMain.handle('playbookNotes:get', () => store.getPlaybookNotes());
+  ipcMain.handle('playbookNotes:save', (_e, text) => store.savePlaybookNotes(text));
+  ipcMain.handle('concept:list', () => store.listConceptShots());
+  ipcMain.handle('concept:add', async (_e, concept) => {
+    const r = await dialog.showOpenDialog(win, { title: 'Add a chart screenshot', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] }] });
+    if (r.canceled) return store.listConceptShots();
+    for (const file of r.filePaths) store.addConceptShot(concept, file);
+    return store.listConceptShots();
+  });
+  ipcMain.handle('concept:remove', (_e, id) => store.removeConceptShot(id));
+  ipcMain.handle('flow:list', () => store.listFlow());
+  ipcMain.handle('flow:save', (_e, row) => store.saveFlowDay(row || {}));
+  ipcMain.handle('rules:list', () => store.listDeskRules());
+  ipcMain.handle('rules:save', (_e, list) => store.saveDeskRules(list || []));
+  ipcMain.handle('expenses:list', () => store.listExpenses());
+  ipcMain.handle('expenses:save', (_e, row) => store.saveExpense(row || {}));
+  ipcMain.handle('expenses:delete', (_e, id) => store.deleteExpense(id));
+  ipcMain.handle('payouts:list', () => store.listPayouts());
+  ipcMain.handle('payouts:save', (_e, row) => store.savePayout(row || {}));
+  ipcMain.handle('payouts:delete', (_e, id) => store.deletePayout(id));
+  ipcMain.handle('fees:list', () => store.listFees());
+  ipcMain.handle('fees:save', (_e, row) => store.saveFee(row || {}));
+  ipcMain.handle('fees:delete', (_e, id) => store.deleteFee(id));
+  ipcMain.handle('accounts:importBackup', () => {
+    const folder = freshStart && freshStart.backup;
+    if (!folder) return store.listAccounts();
+    return store.importBackupAccounts(folder);
+  });
+  ipcMain.handle('accounts:backupHas', () => {
+    const folder = freshStart && freshStart.backup;
+    if (!folder) return false;
+    try { return JSON.parse(fs.readFileSync(path.join(folder, 'accounts.json'), 'utf8')).length > 0; } catch { return false; }
+  });
+  ipcMain.handle('fresh:status', () => freshStart);
+  ipcMain.handle('fresh:restore', () => {
+    const result = restoreBackup(app.getPath('userData'), freshStart && freshStart.backup);
+    if (result.ok) store = new Store(app.getPath('userData'));
+    return result;
+  });
+  ipcMain.handle('fresh:openBackup', () => {
+    const folder = freshStart && freshStart.backup;
+    if (folder && fs.existsSync(folder)) shell.openPath(folder);
+    else shell.openPath(path.join(app.getPath('userData'), 'backups'));
+    return true;
+  });
   ipcMain.handle('csv:open', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Import trades', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv', 'txt'] }] });
     if (r.canceled || !r.filePaths[0]) return null;

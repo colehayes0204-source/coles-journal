@@ -14,7 +14,7 @@ const DEFAULT_SETTINGS = {
   pollMinutes: 15,
   bearerToken: '',
   splash: true,
-  theme: 'dark', // light | dark | system
+  theme: 'light', // light | dark | system
   eduMentors: [],
   themeSong: { enabled: true, volume: 0.7, file: '', name: '' },
   startScreen: { mode: 'random', fit: 'fill', selectedId: 'default', lastId: '', items: [] },
@@ -61,7 +61,15 @@ class Store {
     this.playbookFile = path.join(dir, 'playbook.json');
     this.daysFile = path.join(dir, 'days.json');
     this.gymFile = path.join(dir, 'gym.json');
-    this.erikFile = path.join(dir, 'erik.json');
+    this.checklistFile = path.join(dir, 'checklist.json');
+    this.conceptFile = path.join(dir, 'concept-shots.json');
+    this.conceptDir = path.join(dir, 'concept-shots');
+    this.playbookNotesFile = path.join(dir, 'playbook-notes.json');
+    this.flowFile = path.join(dir, 'flow.json');
+    this.rulesFile = path.join(dir, 'desk-rules.json');
+    this.expensesFile = path.join(dir, 'expenses.json');
+    this.payoutsFile = path.join(dir, 'payouts.json');
+    this.feesFile = path.join(dir, 'fees.json');
     this._backupOnce();
     this.videosDir = path.join(dir, 'videos');
     this.thumbsDir = path.join(dir, 'thumbs');
@@ -75,6 +83,7 @@ class Store {
     fs.mkdirSync(this.bgDir, { recursive: true });
     fs.mkdirSync(this.motiveDir, { recursive: true });
     fs.mkdirSync(this.recapDir, { recursive: true });
+    fs.mkdirSync(this.conceptDir, { recursive: true });
   }
 
   // ---------- settings ----------
@@ -104,7 +113,10 @@ class Store {
       song.name = String(song.name || '');
       next.themeSong = song;
     }
-    if (patch.theme) next.theme = ['light', 'dark', 'system'].includes(patch.theme) ? patch.theme : cur.theme || 'dark';
+    if (patch.theme) next.theme = ['light', 'dark', 'system'].includes(patch.theme) ? patch.theme : cur.theme || 'light';
+    if (patch.motion) next.motion = ['full', 'calm', 'off'].includes(patch.motion) ? patch.motion : (cur.motion || 'full');
+    if (Object.prototype.hasOwnProperty.call(patch, 'lastAccountId')) next.lastAccountId = String(patch.lastAccountId || '');
+    if (Object.prototype.hasOwnProperty.call(patch, 'eduLesson')) next.eduLesson = Math.max(0, Number(patch.eduLesson) || 0);
     if (patch.goals) next.goals = { ...cur.goals, ...patch.goals, maxTrades: Math.max(1, Math.min(50, Number(patch.goals.maxTrades) || cur.goals.maxTrades || 3)) };
     if (patch.startScreen) {
       const incoming = patch.startScreen;
@@ -239,7 +251,10 @@ class Store {
       accountId: String(input.accountId || ''),
       playbookId: String(input.playbookId || ''),
       session: String(input.session || ''),
-      erikVerdict: cleanErikVerdict(input.erikVerdict),
+      sequence: String(input.sequence || '').slice(0, 160),
+      checklist: cleanChecklistSnap(input.checklist),
+      offPlan: input.offPlan === true,
+      ruleChecks: cleanRuleChecks(input.ruleChecks),
     };
     for (const f of NUM_FIELDS) o[f] = toNum(input[f]);
     if (!o.session && o.time) o.session = sessionFromTime(o.time);
@@ -589,14 +604,11 @@ class Store {
 
   listAccounts() {
     const saved = readJSON(this.accountsFile, null);
-    if (Array.isArray(saved)) return saved;
-    const seeded = defaultAccounts();
-    writeJSON(this.accountsFile, seeded);
-    return seeded;
+    return Array.isArray(saved) ? saved : [];
   }
   saveAccount(input) {
     const list = this.listAccounts();
-    const row = cleanAccount(input);
+    const row = cleanFunded(input);
     const i = list.findIndex(a => a.id === row.id);
     if (i >= 0) list[i] = { ...list[i], ...row };
     else list.push(row);
@@ -605,6 +617,36 @@ class Store {
   }
   deleteAccount(id) {
     const list = this.listAccounts().filter(a => a.id !== id);
+    writeJSON(this.accountsFile, list);
+    return list;
+  }
+  listExpenses() { const rows = readJSON(this.expensesFile, []); return Array.isArray(rows) ? rows : []; }
+  saveExpense(input) { return saveCashRow(this.expensesFile, this.listExpenses(), cleanExpense(input)); }
+  deleteExpense(id) { return dropCashRow(this.expensesFile, this.listExpenses(), id); }
+  listPayouts() { const rows = readJSON(this.payoutsFile, []); return Array.isArray(rows) ? rows : []; }
+  savePayout(input) { return saveCashRow(this.payoutsFile, this.listPayouts(), cleanPayout(input)); }
+  deletePayout(id) { return dropCashRow(this.payoutsFile, this.listPayouts(), id); }
+  listFees() { const rows = readJSON(this.feesFile, []); return Array.isArray(rows) ? rows : []; }
+  saveFee(input) { return saveCashRow(this.feesFile, this.listFees(), cleanFee(input)); }
+  deleteFee(id) { return dropCashRow(this.feesFile, this.listFees(), id); }
+  importBackupAccounts(backupDir) {
+    const rows = readJSON(path.join(backupDir, 'accounts.json'), []);
+    if (!Array.isArray(rows) || !rows.length) return this.listAccounts();
+    const list = this.listAccounts();
+    for (const old of rows) {
+      if (!old || list.some(a => a.id === old.id)) continue;
+      list.push(cleanFunded({
+        id: old.id,
+        firm: old.broker || old.firm || '',
+        nickname: old.name || old.nickname || 'Imported account',
+        size: old.balance || old.size || 0,
+        stage: 'evaluation',
+        startDate: '',
+        balance: old.balance || 0,
+        notes: 'Imported from the backup. Old trades were not imported.',
+        current: false,
+      }));
+    }
     writeJSON(this.accountsFile, list);
     return list;
   }
@@ -687,25 +729,206 @@ class Store {
     return days.find(d => d.date === date) || { date, hours: null, start: '', end: '', notes: '', meals: [], removed: true };
   }
 
-  getErik() {
-    const raw = readJSON(this.erikFile, {});
-    return { checks: boolMap(raw && raw.checks), red: boolMap(raw && raw.red) };
+  listFlow() {
+    const rows = readJSON(this.flowFile, []);
+    return Array.isArray(rows) ? rows : [];
   }
-  saveErik(input) {
-    const next = {
-      checks: boolMap(input && input.checks),
-      red: boolMap(input && input.red),
+  saveFlowDay(input) {
+    input = input || {};
+    const date = String(input.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date must be YYYY-MM-DD');
+    const answers = {};
+    if (input.answers && typeof input.answers === 'object') {
+      for (const [k, v] of Object.entries(input.answers)) {
+        if ((v === 'yes' || v === 'no') && /^[a-z0-9-]{1,40}$/.test(k)) answers[k] = v;
+      }
+    }
+    const row = {
+      date,
+      answers,
+      prepDone: input.prepDone === true,
+      noTrade: input.noTrade === true,
+      reviewDone: input.reviewDone === true,
+      reviewNote: String(input.reviewNote || '').slice(0, 4000),
       updatedAt: Date.now(),
     };
-    writeJSON(this.erikFile, next);
-    return { checks: next.checks, red: next.red };
+    const rows = this.listFlow().filter(d => d && d.date !== date);
+    rows.push(row);
+    rows.sort((a, b) => a.date.localeCompare(b.date));
+    writeJSON(this.flowFile, rows);
+    return row;
+  }
+  listDeskRules() {
+    const rows = readJSON(this.rulesFile, []);
+    return Array.isArray(rows) ? rows : [];
+  }
+  saveDeskRules(list) {
+    const rows = (Array.isArray(list) ? list : []).map(r => ({
+      id: String(r.id || crypto.randomUUID()),
+      text: String(r.text || '').trim().slice(0, 240),
+      source: String(r.source || '').slice(0, 80),
+    })).filter(r => r.text).slice(0, 40);
+    writeJSON(this.rulesFile, rows);
+    return rows;
+  }
+
+  listChecklist() {
+    const rows = readJSON(this.checklistFile, []);
+    return Array.isArray(rows) ? rows : [];
+  }
+  saveChecklistDay(input) {
+    input = input || {};
+    const date = String(input.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date must be YYYY-MM-DD');
+    const row = {
+      date,
+      checks: boolMap(input.checks),
+      noTrade: input.noTrade === true,
+      reason: String(input.reason || '').slice(0, 240),
+      updatedAt: Date.now(),
+    };
+    const rows = this.listChecklist().filter(d => d && d.date !== date);
+    rows.push(row);
+    rows.sort((a, b) => a.date.localeCompare(b.date));
+    writeJSON(this.checklistFile, rows);
+    return row;
+  }
+
+  getPlaybookNotes() {
+    const raw = readJSON(this.playbookNotesFile, {});
+    return { text: String((raw && raw.text) || '').slice(0, 20000) };
+  }
+  savePlaybookNotes(text) {
+    const row = { text: String(text || '').slice(0, 20000), updatedAt: Date.now() };
+    writeJSON(this.playbookNotesFile, row);
+    return { text: row.text };
+  }
+
+  listConceptShots() {
+    const rows = readJSON(this.conceptFile, []);
+    return Array.isArray(rows) ? rows : [];
+  }
+  addConceptShot(concept, srcPath) {
+    const id = String(concept || '');
+    if (!/^[a-z0-9-]{1,40}$/.test(id)) throw new Error('unknown concept');
+    const ext = (path.extname(srcPath) || '.png').toLowerCase();
+    if (!['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'].includes(ext)) throw new Error('unsupported image type ' + ext);
+    const file = crypto.randomUUID() + ext;
+    fs.copyFileSync(srcPath, path.join(this.conceptDir, file));
+    const row = { id: crypto.randomUUID(), concept: id, file, createdAt: Date.now() };
+    const rows = this.listConceptShots();
+    rows.push(row);
+    writeJSON(this.conceptFile, rows);
+    return row;
+  }
+  removeConceptShot(id) {
+    const rows = this.listConceptShots();
+    const row = rows.find(r => r.id === id);
+    if (row) {
+      try { fs.unlinkSync(path.join(this.conceptDir, path.basename(row.file))); } catch {}
+    }
+    const next = rows.filter(r => r.id !== id);
+    writeJSON(this.conceptFile, next);
+    return next;
   }
 }
 
 const MENTOR_COLORS = ['#6ea8fe', '#e09f6d', '#7dcea0', '#d4a5d8', '#8fd0c6', '#e8c87a', '#f0a0a0', '#b0b7c3'];
-const ERIK_VERDICTS = ['SKIP', 'Worth a shot', 'A+'];
-function cleanErikVerdict(v) {
-  return ERIK_VERDICTS.includes(v) ? v : '';
+function moneyNum(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+function cleanFunded(input) {
+  input = input || {};
+  const stages = ['evaluation', 'funded', 'passed', 'blown', 'closed'];
+  return {
+    id: String(input.id || crypto.randomUUID()),
+    firm: String(input.firm || '').slice(0, 80),
+    nickname: String(input.nickname || input.name || 'Account').slice(0, 80),
+    size: moneyNum(input.size),
+    stage: stages.includes(input.stage) ? input.stage : 'evaluation',
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(input.startDate || '') ? input.startDate : '',
+    balance: moneyNum(input.balance),
+    profitTarget: moneyNum(input.profitTarget),
+    drawdownLimit: moneyNum(input.drawdownLimit),
+    drawdownType: ['static', 'trailing'].includes(input.drawdownType) ? input.drawdownType : '',
+    highBalance: input.highBalance === '' || input.highBalance == null ? null : moneyNum(input.highBalance),
+    trailStop: input.trailStop === '' || input.trailStop == null ? null : moneyNum(input.trailStop),
+    notes: String(input.notes || '').slice(0, 2000),
+    current: input.current === true,
+  };
+}
+function cleanExpense(input) {
+  input = input || {};
+  const cats = ['evaluation', 'reset', 'activation', 'subscription', 'data', 'other'];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date || '')) throw new Error('date must be YYYY-MM-DD');
+  return {
+    id: String(input.id || crypto.randomUUID()),
+    accountId: String(input.accountId || ''),
+    accountName: String(input.accountName || '').slice(0, 80),
+    date: input.date,
+    category: cats.includes(input.category) ? input.category : 'other',
+    amount: moneyNum(input.amount),
+    note: String(input.note || '').slice(0, 400),
+  };
+}
+function cleanPayout(input) {
+  input = input || {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date || '')) throw new Error('date must be YYYY-MM-DD');
+  return {
+    id: String(input.id || crypto.randomUUID()),
+    accountId: String(input.accountId || ''),
+    accountName: String(input.accountName || '').slice(0, 80),
+    date: input.date,
+    amount: moneyNum(input.amount),
+    note: String(input.note || '').slice(0, 400),
+  };
+}
+function cleanFee(input) {
+  input = input || {};
+  if (!/^\d{4}-\d{2}$/.test(input.startMonth || '')) throw new Error('start month must be YYYY-MM');
+  const stopped = input.stoppedMonth ? String(input.stoppedMonth).slice(0, 7) : '';
+  if (stopped && !/^\d{4}-\d{2}$/.test(stopped)) throw new Error('stop month must be YYYY-MM');
+  return {
+    id: String(input.id || crypto.randomUUID()),
+    accountId: String(input.accountId || ''),
+    accountName: String(input.accountName || '').slice(0, 80),
+    category: String(input.category || 'subscription').slice(0, 40),
+    amount: moneyNum(input.amount),
+    note: String(input.note || '').slice(0, 400),
+    startMonth: input.startMonth,
+    stoppedMonth: stopped,
+  };
+}
+function saveCashRow(file, list, row) {
+  const i = list.findIndex(x => x.id === row.id);
+  if (i >= 0) list[i] = row; else list.push(row);
+  writeJSON(file, list);
+  return row;
+}
+function dropCashRow(file, list, id) {
+  const next = list.filter(x => x.id !== id);
+  writeJSON(file, next);
+  return next;
+}
+function cleanRuleChecks(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 40).map(r => ({
+    id: String((r && r.id) || ''),
+    text: String((r && r.text) || '').slice(0, 240),
+    ok: r && r.ok === true ? true : r && r.ok === false ? false : null,
+  })).filter(r => r.text);
+}
+function cleanChecklistSnap(v) {
+  if (!v || typeof v !== 'object') return null;
+  const date = String(v.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  return {
+    date,
+    checks: boolMap(v.checks),
+    noTrade: v.noTrade === true,
+    reason: String(v.reason || '').slice(0, 240),
+  };
 }
 function boolMap(o) {
   const out = {};
@@ -767,10 +990,7 @@ function cleanAccount(input) {
   };
 }
 function defaultPlaybook() {
-  return [
-    { id: 'gxt', name: 'GxT', notes: 'TTrades fractal model. Higher-timeframe bias, then the fractal entry.', rules: ['Higher-timeframe bias is clear', 'Fractal confirms the entry', 'Stop sits beyond the swing', 'Target is the next pool of liquidity'] },
-    { id: 'accurate', name: 'Accurate Trades', notes: 'AccurateTradez model. Wait for the setup. Do not chase.', rules: ['Model is present', 'No chase after the move', 'Size matches the account rules'] },
-  ];
+  return [];
 }
 function cleanPlay(input) {
   const rules = Array.isArray(input.rules) ? input.rules.map(r => String(r).trim()).filter(Boolean).slice(0, 20) : String(input.rules || '').split('\n').map(r => r.trim()).filter(Boolean).slice(0, 20);

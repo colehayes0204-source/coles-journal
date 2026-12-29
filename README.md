@@ -1,10 +1,38 @@
-# Cole's Journal (v1.6.0)
+# Cole's Journal (v1.11.0)
 
-A futures trading journal for colehys. Black, white, and grey, with a soft pastel on P&amp;L. Trades stay on this computer.
+A futures trading journal for colehys. The title screen puts the rule streak first. Today is a gated daily flow. Trades stay on this computer.
+
+## What's new in 1.11.0
+- The moving background is gone. The title screen is a plain terminal, with a glow on the rule streak that grows with the streak.
+- Screens, stages, lessons, and dialogs move with short transitions. Numbers count when they change.
+- Several accounts can be current at once. History holds only the past ones.
+
+## What's new in 1.10.0
+- Teaching content is only from the three Accurate Tradez videos. Other built-in checklists and suggested models are gone.
+- The title screen keeps the looping terminal motion visible, with the rule streak as the focal point.
+- Accounts can use static drawdown, trailing drawdown, or no drawdown type. Expenses and payouts have separate forms.
+
+## What's new in 1.9.0
+- Title screen shows rule streak, winning-day streak, and month R, with one next action. A looping canvas sits behind the screen. It is decoration, not a market.
+- Today is gated: prep, then trade or no trade, then log, then review. A trade taken before prep is marked off plan.
+- Accounts tracks funded accounts, expenses, monthly fees, and payouts. Cash totals stay separate from trading P&L.
+- Education is a set of short lessons from the three Accurate Tradez videos, with diagrams inside the lessons they explain. My Rules holds the editable plan. Rule checks on a trade start unanswered.
+- Built-in teaching comes only from those Accurate Tradez videos.
+- XP, levels, and achievements are gone.
+- On first launch of this rebuild, the old journal is copied to a dated backup and verified before the live folder starts empty. Settings can restore that backup or open its folder. The app never deletes the backup.
+- The app still opens in light mode, even if dark was saved.
+
+## What's new in 1.8.0
+- Rebuilds the journal around the daily plan, with a verified backup before the fresh start.
+
+## What's new in 1.7.0
+- Office is the home screen: routes to the daily checklist, the playbook, the trade log, and the calendar.
+- Playbook holds the Accurate Tradez notes, with video timestamps, diagrams, and room for your own notes, setups, and chart screenshots.
+- The daily checklist saves per day and starts empty the next day. A trade can keep that day's checklist, the sequence, whether the plan was followed, and screenshots.
+- A saved dark theme stays dark. A fresh install opens in the light office.
 
 ## What's new in 1.6.0
-- **Erik's Checklist** is a five-step gate from "How to Stop Pattern Trading". A step stays locked until the one before it is complete. The verdict is SKIP, Worth a shot, or A+.
-- Red flags can be toggled and warn on the verdict. Green flags, key rules, and the probabilities note sit on the same page. The checklist is saved in `erik.json`. A trade can store the current verdict.
+- A gated checklist lived here in earlier builds. It is no longer part of the app.
 
 ## What's new in 1.5.0
 - **Gym** is a month calendar next to the P&amp;L calendar. A day with hours is tinted the same pastel green.
@@ -69,12 +97,13 @@ A futures trading journal for colehys. Black, white, and grey, with a soft paste
 - **Rule streak**: consecutive logged trading days on which every trade kept every rule, with current and best counts, an animated flame and the last 14 days as dots. One broken rule resets it. Calendar days show ✓ or ✕ rule marks. Rules are editable in Settings and default to the 4 mental rules from the Notion journal.
 
 ## Tabs
-- **Home**: today's date, total R, win rate, net P&L, avg R, current streak, equity curve (cumulative R), recent entries, "Hunter License" profile card, Gon avatar. The layout fills the window.
-- **Training Logs** (*Nen Training*): log trades through the wizard, then edit or delete them in the side drawer. Fields: date, time, instrument, direction, entry, stop, target, result (R), P&L ($), setup, setup notes, emotions/mindset, followed-plan, and screenshots (attach or drag-drop; copied into app data). List view and month calendar (daily R; click a day to filter to it). Filters: search, instrument, side, result, date range.
-- **P&L**: a month calendar of net dollars (R underneath), colored by how big the day was, with a weekly total column. Click a day for that day's trades and any video recaps.
-- **Education**: videos filed under a mentor you name. A local file plays in the app. A YouTube link embeds. Any other https link opens outside.
-- **Motivation**: quotes and videos you keep for yourself. Pin one and it can show on Home.
-- **Settings**: profile, rules, start-screen library, splash on/off, light/dark/system theme, theme song, open data folder, current version, and check for updates.
+- **Title**: rule streak, winning-day streak, month R, and the next action for today.
+- **Today**: prep checklist, trade or no trade, log, and review. Each step waits for the one before it.
+- **Log**: trade list and month calendar. Click a day to filter. A trade records instrument, direction, prices, size, P&L, R, setup, session, screenshots, account, and an explicit followed/broken check for each rule.
+- **Accounts**: funded accounts, expenses, monthly fees, payouts, and cash totals by account and by month.
+- **Education**: Accurate Tradez lessons, timestamps, and diagrams.
+- **My Rules**: the editable plan, suggestions from the notes, and the most broken rule.
+- **Settings**: backup restore, data folder, theme, and animation (`full`, `calm`, or `off`).
 
 Shortcuts: `Ctrl/Cmd+N` new log, `Ctrl/Cmd+1..6` switch tabs, `Esc` close.
 
