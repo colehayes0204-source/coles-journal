@@ -66,6 +66,8 @@ class Store {
     this.conceptFile = path.join(dir, 'concept-shots.json');
     this.conceptDir = path.join(dir, 'concept-shots');
     this.playbookNotesFile = path.join(dir, 'playbook-notes.json');
+    this.flowFile = path.join(dir, 'flow.json');
+    this.rulesFile = path.join(dir, 'desk-rules.json');
     this._backupOnce();
     this.videosDir = path.join(dir, 'videos');
     this.thumbsDir = path.join(dir, 'thumbs');
@@ -247,6 +249,8 @@ class Store {
       erikVerdict: cleanErikVerdict(input.erikVerdict),
       sequence: String(input.sequence || '').slice(0, 160),
       checklist: cleanChecklistSnap(input.checklist),
+      offPlan: input.offPlan === true,
+      ruleChecks: cleanRuleChecks(input.ruleChecks),
     };
     for (const f of NUM_FIELDS) o[f] = toNum(input[f]);
     if (!o.session && o.time) o.session = sessionFromTime(o.time);
@@ -708,6 +712,49 @@ class Store {
     return { checks: next.checks, red: next.red };
   }
 
+  listFlow() {
+    const rows = readJSON(this.flowFile, []);
+    return Array.isArray(rows) ? rows : [];
+  }
+  saveFlowDay(input) {
+    input = input || {};
+    const date = String(input.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date must be YYYY-MM-DD');
+    const answers = {};
+    if (input.answers && typeof input.answers === 'object') {
+      for (const [k, v] of Object.entries(input.answers)) {
+        if ((v === 'yes' || v === 'no') && /^[a-z0-9-]{1,40}$/.test(k)) answers[k] = v;
+      }
+    }
+    const row = {
+      date,
+      answers,
+      prepDone: input.prepDone === true,
+      noTrade: input.noTrade === true,
+      reviewDone: input.reviewDone === true,
+      reviewNote: String(input.reviewNote || '').slice(0, 4000),
+      updatedAt: Date.now(),
+    };
+    const rows = this.listFlow().filter(d => d && d.date !== date);
+    rows.push(row);
+    rows.sort((a, b) => a.date.localeCompare(b.date));
+    writeJSON(this.flowFile, rows);
+    return row;
+  }
+  listDeskRules() {
+    const rows = readJSON(this.rulesFile, []);
+    return Array.isArray(rows) ? rows : [];
+  }
+  saveDeskRules(list) {
+    const rows = (Array.isArray(list) ? list : []).map(r => ({
+      id: String(r.id || crypto.randomUUID()),
+      text: String(r.text || '').trim().slice(0, 240),
+      source: String(r.source || '').slice(0, 80),
+    })).filter(r => r.text).slice(0, 40);
+    writeJSON(this.rulesFile, rows);
+    return rows;
+  }
+
   listChecklist() {
     const rows = readJSON(this.checklistFile, []);
     return Array.isArray(rows) ? rows : [];
@@ -773,6 +820,14 @@ const MENTOR_COLORS = ['#6ea8fe', '#e09f6d', '#7dcea0', '#d4a5d8', '#8fd0c6', '#
 const ERIK_VERDICTS = ['SKIP', 'Worth a shot', 'A+'];
 function cleanErikVerdict(v) {
   return ERIK_VERDICTS.includes(v) ? v : '';
+}
+function cleanRuleChecks(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 40).map(r => ({
+    id: String((r && r.id) || ''),
+    text: String((r && r.text) || '').slice(0, 240),
+    ok: r && r.ok === true ? true : r && r.ok === false ? false : null,
+  })).filter(r => r.text);
 }
 function cleanChecklistSnap(v) {
   if (!v || typeof v !== 'object') return null;

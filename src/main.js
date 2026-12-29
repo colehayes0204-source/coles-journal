@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { Store, computeStats, youtubeId } = require('./store');
+const { runFreshStart, restoreBackup } = require('./fresh-start');
 
 // Let the entrance theme song start without a click. Must be set before ready.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -38,6 +39,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let win, store;
+let freshStart = { status: 'already' };
 let crashAt = 0;
 let userQuit = false;
 
@@ -200,6 +202,9 @@ win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) she
 
 app.whenReady().then(() => {
   migrateLegacyData();
+  freshStart = runFreshStart(app.getPath('userData'));
+  if (freshStart.status === 'failed') mainLog('fresh start failed: ' + freshStart.error);
+  else mainLog('fresh start ' + freshStart.status + (freshStart.backup ? ' ' + freshStart.backup : ''));
   store = new Store(app.getPath('userData'));
 
   // gon://shots/<file> and gon://media/<file> serve images from the data folder only
@@ -256,6 +261,22 @@ app.whenReady().then(() => {
     return store.listConceptShots();
   });
   ipcMain.handle('concept:remove', (_e, id) => store.removeConceptShot(id));
+  ipcMain.handle('flow:list', () => store.listFlow());
+  ipcMain.handle('flow:save', (_e, row) => store.saveFlowDay(row || {}));
+  ipcMain.handle('rules:list', () => store.listDeskRules());
+  ipcMain.handle('rules:save', (_e, list) => store.saveDeskRules(list || []));
+  ipcMain.handle('fresh:status', () => freshStart);
+  ipcMain.handle('fresh:restore', () => {
+    const result = restoreBackup(app.getPath('userData'), freshStart && freshStart.backup);
+    if (result.ok) store = new Store(app.getPath('userData'));
+    return result;
+  });
+  ipcMain.handle('fresh:openBackup', () => {
+    const folder = freshStart && freshStart.backup;
+    if (folder && fs.existsSync(folder)) shell.openPath(folder);
+    else shell.openPath(path.join(app.getPath('userData'), 'backups'));
+    return true;
+  });
   ipcMain.handle('csv:open', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Import trades', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv', 'txt'] }] });
     if (r.canceled || !r.filePaths[0]) return null;

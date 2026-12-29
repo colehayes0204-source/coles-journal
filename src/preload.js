@@ -50,6 +50,9 @@ contextBridge.exposeInMainWorld('gon', {
   checklist: { list: () => inv('checklist:list'), save: row => inv('checklist:save', row) },
   playbookNotes: { get: () => inv('playbookNotes:get'), save: text => inv('playbookNotes:save', text) },
   concept: { list: () => inv('concept:list'), add: concept => inv('concept:add', concept), remove: id => inv('concept:remove', id) },
+  flow: { list: () => inv('flow:list'), save: row => inv('flow:save', row) },
+  rules: { list: () => inv('rules:list'), save: list => inv('rules:save', list) },
+  fresh: { status: () => inv('fresh:status'), restore: () => inv('fresh:restore'), openBackup: () => inv('fresh:openBackup') },
   csv: { open: () => inv('csv:open'), save: text => inv('csv:save', text) },
   updater: {
     state: () => inv('updater:state'),

@@ -10,6 +10,8 @@ const { normalizeLibrary, pickStartBackground, nextShuffleBackground, fallbackCh
 const { futuresPnl, rMultiple, report, propStatus, parseCsv, suggestMap, applyCsvMap, sessionFromTime } = require('../src/journal-math');
 const erik = require('../src/data/eriksChecklist');
 const accurate = require('../src/data/accuratePlaybook');
+const desk = require('../src/desk-math');
+const fresh = require('../src/fresh-start');
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('  ✓ ' + name); };
@@ -509,6 +511,83 @@ function mockFetch(routes, calls) {
     assert.strictEqual(log.resultR, 2.5);
     assert.strictEqual(store.listLogs().find(l => l.id === 'keep').pnl, 12);
     assert.ok(!fs.readFileSync(path.join(dir, 'checklist.json'), 'utf8').includes('MNQ'));
+  });
+  await test('streaks, month R, holidays, and New York month boundaries', () => {
+    assert.strictEqual(desk.isMarketDay('2026-12-25'), false);
+    assert.strictEqual(desk.isMarketDay('2026-12-26'), false);
+    assert.strictEqual(desk.isMarketDay('2026-12-28'), true);
+    assert.strictEqual(desk.validR({ direction: 'long', entry: 100, stop: 96, exit: 108 }), 2);
+    assert.strictEqual(desk.validR({ direction: 'long', entry: 100, exit: 108 }), null);
+    const now = new Date('2026-12-01T03:00:00Z'); // still November 30 in New York
+    const month = desk.monthReport([
+      { id: 'nov', date: '2026-11-30', direction: 'long', entry: 10, stop: 8, exit: 14 },
+      { id: 'dec', date: '2026-12-01', direction: 'long', entry: 10, stop: 8, exit: 12 },
+      { id: 'bad', date: '2026-11-28', direction: 'short', entry: 10, exit: 8 },
+    ], now);
+    assert.strictEqual(month.month, '2026-11');
+    assert.strictEqual(month.r, 2);
+    assert.deepStrictEqual(month.flagged, ['bad']);
+    const days = [
+      { date: '2026-12-28', prepDone: true, reviewDone: true, noTrade: true },
+      { date: '2026-12-29', prepDone: true, reviewDone: true, noTrade: false },
+    ];
+    const trades = [
+      { id: 'a', date: '2026-12-29', followedPlan: true, pnl: 20, direction: 'long', entry: 10, stop: 9, exit: 12 },
+    ];
+    const streak = desk.ruleStreak(trades, days, new Date('2026-12-29T18:00:00Z'));
+    assert.strictEqual(streak.current, 2);
+    const broken = desk.ruleStreak(trades.concat([{ id: 'b', date: '2026-12-29', followedPlan: false, offPlan: true, pnl: -5 }]), days, new Date('2026-12-29T18:00:00Z'));
+    assert.strictEqual(broken.current, 0);
+    const wins = desk.winStreak([
+      { date: '2026-12-24', pnl: 10 },
+      { date: '2026-12-28', pnl: 4 },
+      { date: '2026-12-29', pnl: -1 },
+    ]);
+    assert.strictEqual(wins.best, 2);
+    assert.strictEqual(wins.current, 0);
+    const edited = desk.winStreak([{ date: '2026-12-24', pnl: 10 }, { date: '2026-12-28', pnl: 4 }]);
+    assert.strictEqual(edited.current, 2);
+    const xp = desk.processXp([{ followedPlan: false, offPlan: true, pnl: 500, qty: 9 }], [{ prepDone: true, reviewDone: true }]);
+    assert.strictEqual(xp.xp, 10 + 10 + 5 + 4);
+  });
+  await test('fresh start backs up, resets once, restores, and leaves data alone if the copy fails', () => {
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, 'logs.json'), JSON.stringify([{ id: 'old', pnl: 3 }]));
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ theme: 'dark' }));
+    fs.mkdirSync(path.join(dir, 'screenshots'));
+    fs.writeFileSync(path.join(dir, 'screenshots', 'a.png'), 'img');
+    const first = fresh.runFreshStart(dir, new Date('2026-12-29T12:00:00Z'));
+    assert.strictEqual(first.status, 'reset');
+    assert.ok(fs.existsSync(path.join(first.backup, 'logs.json')));
+    assert.ok(fs.existsSync(path.join(first.backup, 'screenshots', 'a.png')));
+    assert.ok(fs.existsSync(path.join(first.backup, 'VERIFIED')));
+    assert.strictEqual(fs.existsSync(path.join(dir, 'logs.json')), false);
+    const second = fresh.runFreshStart(dir, new Date('2026-12-29T13:00:00Z'));
+    assert.strictEqual(second.status, 'already');
+    const restored = fresh.restoreBackup(dir, first.backup);
+    assert.strictEqual(restored.ok, true);
+    assert.ok(fs.readFileSync(path.join(dir, 'logs.json'), 'utf8').includes('old'));
+    assert.ok(fs.existsSync(first.backup));
+    const bad = tmp();
+    fs.writeFileSync(path.join(bad, 'logs.json'), 'keep-me');
+    const original = fs.cpSync;
+    fs.cpSync = () => { throw new Error('disk full'); };
+    let failed;
+    try { failed = fresh.runFreshStart(bad, new Date('2026-12-29T14:00:00Z')); }
+    finally { fs.cpSync = original; }
+    assert.strictEqual(failed.status, 'failed');
+    assert.strictEqual(fs.readFileSync(path.join(bad, 'logs.json'), 'utf8'), 'keep-me');
+    const resume = tmp();
+    const backup = path.join(resume, 'backups', 'before-rebuild-resume');
+    fs.mkdirSync(backup, { recursive: true });
+    fs.writeFileSync(path.join(backup, 'VERIFIED'), 'ok');
+    fs.writeFileSync(path.join(backup, 'logs.json'), 'saved');
+    fs.writeFileSync(path.join(resume, 'logs.json'), 'live');
+    const resumed = fresh.runFreshStart(resume, new Date('2026-12-29T15:00:00Z'));
+    assert.strictEqual(resumed.status, 'reset');
+    assert.strictEqual(resumed.resumed, true);
+    assert.strictEqual(fs.existsSync(path.join(resume, 'logs.json')), false);
+    assert.strictEqual(fs.readFileSync(path.join(backup, 'logs.json'), 'utf8'), 'saved');
   });
   console.log(`\n${passed} tests passed`);
 })().catch(e => { console.error('FAILED:', e); process.exit(1); });
