@@ -6,13 +6,12 @@
 <title>Cole's Journal</title>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
-<canvas id="fx" aria-hidden="true"></canvas>
+<body data-motion="full">
 <div class="reveal" id="reveal" hidden><span>Cole's Journal</span><button type="button" class="btn" id="skipReveal">Skip</button></div>
 <div class="app">
   <header class="top">
     <button type="button" class="brand" data-go="title">Cole's Journal</button>
-    <nav id="nav"></nav>
+    <nav id="nav"><i id="navInk" aria-hidden="true"></i></nav>
     <button type="button" class="btn primary" id="logBtn">Log a trade</button>
   </header>
   <main id="view"></main>
@@ -25,7 +24,6 @@
 <script src="../journal-math.js"></script>
 <script src="../desk-math.js"></script>
 <script src="../cash-math.js"></script>
-<script src="title-fx.js"></script>
 <script src="../data/accuratePlaybook.js"></script>
 <script src="app.js"></script>
 </body>

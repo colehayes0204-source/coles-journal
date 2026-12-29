@@ -573,6 +573,21 @@ function mockFetch(routes, calls) {
     assert.strictEqual(imported[0].nickname, 'Old 50k');
     assert.strictEqual(store.listLogs().some(l => l.id === 'old-trade'), false);
   });
+  await test('several accounts can stay current and old current flags carry over', () => {
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, 'accounts.json'), JSON.stringify([
+      { id: 'keep', nickname: 'Kept 50k', firm: 'Demo', size: 50000, balance: 50000, current: true, stage: 'evaluation' },
+    ]));
+    const store = new Store(dir);
+    assert.strictEqual(store.listAccounts()[0].current, true);
+    const second = store.saveAccount({ nickname: 'DEMO second', firm: 'Demo firm', size: 25000, balance: 25000, current: true, stage: 'funded' });
+    const rows = store.listAccounts();
+    assert.strictEqual(rows.filter(a => a.current).length, 2);
+    assert.strictEqual(rows.find(a => a.id === 'keep').current, true);
+    store.saveAccount({ ...second, current: false });
+    assert.strictEqual(store.listAccounts().filter(a => a.current).length, 1);
+    assert.strictEqual(store.listAccounts().find(a => a.id === second.id).current, false);
+  });
   await test('drawdown room follows static, trailing, and missing inputs', () => {
     const cash = require('../src/cash-math');
     const unset = cash.accountProgress({ size: 50000, balance: 50800, drawdownLimit: 2000 });

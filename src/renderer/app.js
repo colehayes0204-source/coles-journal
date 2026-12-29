@@ -18,7 +18,7 @@ const SUGGESTED = [
   { text: 'If wrong twice, stop for the day.', source: 'Accurate Tradez, M 12:33' },
 ];
 const GATES = ['onesided', 'hunt'];
-const state = { page: 'title', logs: [], flow: [], rules: [], notes: { text: '' }, shots: [], settings: null, fresh: null, cal: null, logDay: '', accounts: [], expenses: [], payouts: [], fees: [], logAccount: 'all', lesson: 0, backupAccounts: false, todayFocus: '' };
+const state = { page: 'title', logs: [], flow: [], rules: [], notes: { text: '' }, shots: [], settings: null, fresh: null, cal: null, logDay: '', accounts: [], expenses: [], payouts: [], fees: [], logAccount: 'all', lesson: 0, backupAccounts: false, todayFocus: '', seenRule: null, seenWin: null, seenMonth: null, streakCue: '' };
 const params = new URLSearchParams(location.search);
 
 function toast(msg) {
@@ -44,14 +44,37 @@ function cashMoney(n) {
 function prepFailed(day) { return GATES.some(id => day.answers && day.answers[id] === 'no'); }
 function failedGates(day) { return book.CHECKLIST.filter(step => GATES.includes(step.id) && day.answers && day.answers[step.id] === 'no'); }
 
+function motionMode() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return 'off';
+  const mode = (state.settings && state.settings.motion) || 'full';
+  return mode === 'calm' || mode === 'off' ? mode : 'full';
+}
+function applyMotion() { document.body.dataset.motion = motionMode(); }
+function currentAccounts() { return state.accounts.filter(a => a.current); }
+function moveNavInk() {
+  const nav = $('#nav');
+  const ink = $('#navInk');
+  const on = nav && nav.querySelector('button.on');
+  if (!nav || !ink || !on) return;
+  const nr = nav.getBoundingClientRect();
+  const br = on.getBoundingClientRect();
+  ink.style.width = Math.max(0, br.width) + 'px';
+  ink.style.transform = 'translateX(' + Math.max(0, br.left - nr.left) + 'px)';
+}
 function renderNav() {
-  $('#nav').innerHTML = PAGES.map(([id, label]) => `<button type="button" data-go="${id}" class="${state.page === id ? 'on' : ''}">${label}</button>`).join('');
+  const nav = $('#nav');
+  const ink = $('#navInk');
+  nav.innerHTML = PAGES.map(([id, label]) => `<button type="button" data-go="${id}" class="${state.page === id ? 'on' : ''}">${label}</button>`).join('');
+  if (ink) nav.appendChild(ink);
+  else nav.insertAdjacentHTML('beforeend', '<i id="navInk" aria-hidden="true"></i>');
   $$('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  moveNavInk();
+  requestAnimationFrame(moveNavInk);
+  setTimeout(moveNavInk, 40);
 }
 function go(page) {
   state.page = PAGES.some(p => p[0] === page) ? page : 'title';
   if (state.page !== 'today') state.todayFocus = '';
-  if (window.titleFx) window.titleFx.setPage(state.page);
   document.body.classList.toggle('on-title', state.page === 'title');
   renderNav();
   const view = $('#view');
@@ -60,6 +83,7 @@ function go(page) {
   catch (err) { console.log('[renderer] page', err && err.stack || err); view.innerHTML = '<div class="card">This screen hit an error. It was logged.</div>'; }
   void view.offsetWidth;
   view.classList.add('enter');
+  stagger(view);
 }
 function renderPage(view) {
   if (state.page === 'title') renderTitle(view);
@@ -71,17 +95,28 @@ function renderPage(view) {
   else renderSettings(view);
 }
 
-function countUp(el, value, suffix) {
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduce || !Number.isFinite(value)) { el.textContent = (Number.isFinite(value) ? value : '—') + (suffix || ''); return; }
+function countUp(el, value, suffix, from) {
+  if (!el) return;
+  const startVal = Number.isFinite(from) ? from : 0;
+  if (motionMode() === 'off' || !Number.isFinite(value)) { el.textContent = (Number.isFinite(value) ? value : '—') + (suffix || ''); return; }
   const start = performance.now();
+  const dur = motionMode() === 'calm' ? 360 : 720;
+  el.textContent = startVal + (suffix || '');
   const tick = (now) => {
-    const t = Math.min(1, (now - start) / 420);
-    const shown = Math.round(value * t * 100) / 100;
+    const t = Math.min(1, (now - start) / dur);
+    const raw = startVal + (value - startVal) * t;
+    const shown = Number.isInteger(startVal) && Number.isInteger(value) ? Math.round(raw) : Math.round(raw * 100) / 100;
     el.textContent = shown + (suffix || '');
     if (t < 1) requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
+}
+function stagger(root) {
+  if (motionMode() === 'off') return;
+  $$('.card, .stat, .step-card, .acct-chip, tr.click', root).forEach((el, i) => {
+    el.style.animationDelay = (motionMode() === 'calm' ? 0 : Math.min(i, 8) * 0.03) + 's';
+    el.classList.add('rise-in');
+  });
 }
 
 function nextAction() {
@@ -97,22 +132,27 @@ function nextAction() {
   return { label: 'Day closed', page: 'today' };
 }
 
-function streakChain() {
+function streakMarks() {
   const todayKey = today();
   const marks = [];
   let cursor = todayKey;
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 40 && marks.length < 14; i++) {
     if (desk.isMarketDay(cursor)) {
       const day = state.flow.find(d => d.date === cursor);
       const trades = tradesOn(cursor);
       const ok = day && day.reviewDone && (trades.length ? trades.every(t => t.followedPlan === true) : true);
-      marks.push(ok ? 'on' : 'miss');
+      marks.push({ date: cursor, mark: ok ? 'on' : 'miss' });
     }
     const [y, m, d] = cursor.split('-').map(Number);
     const prev = new Date(Date.UTC(y, m - 1, d - 1));
     cursor = prev.toISOString().slice(0, 10);
   }
-  return marks.reverse().map(mark => `<i class="${mark}"></i>`).join('');
+  return marks.reverse();
+}
+function streakChain() {
+  const ordered = streakMarks();
+  const lastOn = ordered.map((row, i) => row.mark === 'on' ? i : -1).filter(i => i >= 0).pop();
+  return ordered.map((row, i) => `<span class="chain-day"><i class="${row.mark}${state.streakCue === 'up' && i === lastOn ? ' lit' : ''}"></i><em>${esc(row.date.slice(8))}</em></span>`).join('');
 }
 function renderTitle(view) {
   const rules = desk.ruleStreak(state.logs, state.flow);
@@ -120,29 +160,57 @@ function renderTitle(view) {
   const month = desk.monthReport(state.logs);
   const next = nextAction();
   const fresh = state.fresh || {};
-  const current = state.accounts.find(a => a.current);
+  const currents = currentAccounts();
   const empty = !state.logs.length && !state.flow.length;
-  view.innerHTML = `<div class="title-screen">${fresh.status === 'failed' ? `<div class="term" style="margin-bottom:16px">The backup failed, so the old journal was left alone. ${esc(fresh.error || '')}</div>` : ''}
-    <div class="kicker">Terminal · ${esc(today())}</div>
-    <h1>Follow the plan.</h1>
-    <p class="sub">${empty ? 'The journal is empty. Start with the checklist.' : 'Rule streak first. Then the day.'}${current ? ' · On ' + esc(current.nickname) : ''}</p>
+  if (state.seenRule != null && rules.current > state.seenRule) state.streakCue = 'up';
+  else if (state.seenRule != null && rules.current < state.seenRule) state.streakCue = 'down';
+  const glow = rules.current <= 0 ? '' : rules.current >= 6 ? 'lit breathe strong' : rules.current >= 3 ? 'lit breathe mid' : 'lit breathe';
+  const lead = rules.current <= 0 ? '' : rules.current >= 6 ? 'alive strong' : rules.current >= 3 ? 'alive mid' : 'alive';
+  const winGlow = wins.current <= 0 ? '' : 'quiet breathe';
+  const winCard = wins.current <= 0 ? '' : ' quiet-alive';
+  const cue = state.streakCue === 'up' ? ' flare' : state.streakCue === 'down' ? ' reset' : '';
+  view.innerHTML = `<div class="title-screen">${fresh.status === 'failed' ? `<div class="term">The backup failed, so the old journal was left alone. ${esc(fresh.error || '')}</div>` : ''}
+    <div class="title-head">
+      <div class="kicker">Terminal · ${esc(today())}</div>
+      <h1>Follow the plan.</h1>
+      <p class="sub">${empty ? 'The journal is empty. Start with the checklist.' : 'Rule streak first. Then the day.'}</p>
+    </div>
     <div class="title-core">
-      <div class="term lead"><div class="kicker">Rule streak</div><b id="ruleN">0</b><span>Best ${rules.best}. A broken rule resets it.</span><div class="chain">${streakChain()}</div></div>
-      <div class="term side">
-        <div class="term"><div class="kicker">Winning-day streak</div><b id="winN">0</b><span>Best ${wins.best}. Days without trades do not count.</span></div>
-        <div class="term"><div class="kicker">Month R</div><b id="monthN">0</b><span>${month.flagged.length ? month.flagged.length + ' left out, no valid risk' : 'New York month, valid risk only'}</span></div>
+      <div class="term lead ${lead}">
+        <div class="lead-board">
+          <div class="lead-num">
+            <div class="kicker">Rule streak</div>
+            <b class="rule-num ${glow}${cue}" id="ruleN">0</b>
+            <span>Best ${rules.best}</span>
+            <span class="tiny">A broken rule resets it.</span>
+          </div>
+          <div class="lead-run">
+            <div class="kicker">Last 14 market days</div>
+            <div class="chain">${streakChain()}</div>
+            <div class="lead-meta">
+              <span>${esc(todayStageLabel())}</span>
+              <span class="tiny">${rules.current ? 'A lit day is a finished rule day.' : 'No rule day in the current run.'}</span>
+            </div>
+          </div>
+        </div>
       </div>
+      <div class="term side${winCard}"><div class="kicker">Winning-day streak</div><b class="rule-num ${winGlow}" id="winN" style="font-size:40px">0</b><span>Best ${wins.best}. Days without trades do not count.</span><span class="side-foot tiny">${wins.current ? 'Trading days with net P&amp;L above zero.' : 'No winning day in the current run.'}</span></div>
+      <div class="term side"><div class="kicker">Month R</div><b id="monthN">0</b><span>${month.counted} trade${month.counted === 1 ? '' : 's'} counted. ${month.flagged.length ? month.flagged.length + ' left out, no valid risk.' : 'New York month, valid risk only.'}</span><span class="side-foot tiny">${esc(month.month)}</span></div>
     </div>
     <div class="title-rail">
-      <div class="term"><div class="kicker">Next</div><p>${esc(next.label)}</p><button type="button" class="btn primary" id="nextBtn" style="margin-top:10px">${esc(next.label)}</button></div>
-      <div class="term"><div class="kicker">Today</div><p>${esc(todayStageLabel())}</p></div>
-      <div class="term"><div class="kicker">Account</div><p>${current ? esc(current.nickname) + ' · ' + esc(current.stage) : 'No current account'}</p></div>
-      <div class="term"><div class="kicker">Last closed day</div><p>${esc(lastClosedLabel())}</p></div>
+      <div class="term"><div class="kicker">Next</div><p>${esc(next.label)} · ${esc(todayStageLabel())} · ${esc(lastClosedLabel())}</p><button type="button" class="btn primary" id="nextBtn" style="margin-top:10px;align-self:flex-start">${esc(next.label)}</button></div>
+      <div class="term"><div class="kicker">${currents.length > 1 ? 'Current accounts' : 'Account'}</div>
+        ${currents.length ? `<div class="acct-strip">${currents.map(a => `<div class="acct-chip"><b>${esc(a.nickname)}</b><span class="tiny">${esc(a.stage)} · ${cashMoney(a.balance)}</span></div>`).join('')}</div>` : '<p>No current account</p>'}
+      </div>
     </div>
-    <p class="tiny title-note">A rule day counts when the review is done and every trade followed the rules. A no-trade day with a finished review counts. Weekends and market holidays never break a streak. Winning days are trading days with net P&amp;L above zero. The moving chart behind this screen is decoration, not a market.</p></div>`;
-  countUp($('#ruleN'), rules.current, '');
-  countUp($('#winN'), wins.current, '');
-  countUp($('#monthN'), month.r, 'R');
+    <p class="tiny title-note">A rule day counts when the review is done and every trade followed the rules. A no-trade day with a finished review counts. Weekends and market holidays never break a streak. Winning days are trading days with net P&amp;L above zero.</p></div>`;
+  countUp($('#ruleN'), rules.current, '', state.seenRule == null ? 0 : state.seenRule);
+  countUp($('#winN'), wins.current, '', state.seenWin == null ? 0 : state.seenWin);
+  countUp($('#monthN'), month.r, 'R', state.seenMonth == null ? 0 : state.seenMonth);
+  state.seenRule = rules.current;
+  state.seenWin = wins.current;
+  state.seenMonth = month.r;
+  state.streakCue = '';
   $('#nextBtn').onclick = () => { if (next.form) openTrade(); else go(next.page); };
 }
 
@@ -215,6 +283,7 @@ function renderToday(view) {
   $$('[data-stage]', view).forEach(b => b.onclick = () => { if (b.disabled) return; state.todayFocus = b.dataset.stage; renderToday(view); });
   $$('[data-step]', view).forEach(b => b.onclick = async () => {
     const answers = { ...day.answers, [b.dataset.step]: b.dataset.ans };
+    b.classList.add('flash');
     await saveFlow({ ...day, answers, prepDone: false });
     state.todayFocus = 'prep';
     renderToday(view);
@@ -227,6 +296,7 @@ function renderToday(view) {
     state.todayFocus = noTrade ? 'notrade' : 'trade';
     moment(noTrade ? 'No trade' : 'Prep done');
     renderToday(view);
+    view.classList.add('enter');
   };
   const no = $('#markNo');
   if (no) no.onclick = async () => { await saveFlow({ ...day, noTrade: true }); state.todayFocus = 'notrade'; renderToday(view); };
@@ -258,7 +328,7 @@ function moment(text) {
   el.hidden = false;
   el.innerHTML = `<b>${esc(text)}</b>`;
   clearTimeout(moment.t);
-  moment.t = setTimeout(() => { el.hidden = true; }, 1100);
+  moment.t = setTimeout(() => { el.hidden = true; }, 1500);
 }
 
 function renderLog(view) {
@@ -360,6 +430,7 @@ function openTrade(existing) {
       closeModal();
       go('log');
       toast(draft.offPlan ? 'Saved as off plan' : 'Trade saved');
+      moment('Trade saved');
     } catch (err) { toast(err.message || String(err)); }
   };
   const del = $('#delTrade');
@@ -380,7 +451,12 @@ function readTrade(shots, off, prev) {
     ruleChecks: checks, followedPlan: state.rules.length ? (!unanswered && !broken && !off) : (off ? false : null), offPlan: !!off,
   };
 }
-function closeModal() { $('#modal').hidden = true; $('#modal').innerHTML = ''; }
+function closeModal() {
+  const modal = $('#modal');
+  if (motionMode() === 'off' || modal.hidden) { modal.hidden = true; modal.innerHTML = ''; modal.classList.remove('closing'); return; }
+  modal.classList.add('closing');
+  setTimeout(() => { modal.hidden = true; modal.innerHTML = ''; modal.classList.remove('closing'); }, 160);
+}
 function openLight(src) { $('#lightboxImg').src = src; $('#lightbox').hidden = false; }
 
 function refs(list) {
@@ -403,14 +479,17 @@ function diagramBlock(id) {
   return `<div class="diagram-block"><div class="kicker">Simplified illustration</div><h2>${esc(d.title)}</h2>${candle(d.id)}<p class="tiny">${esc(d.note)}</p><button type="button" class="btn" data-add="${esc(d.id)}">Add chart screenshot</button><div class="shots">${state.shots.filter(s => s.concept === d.id).map(s => `<img src="gon://concept/${encodeURIComponent(s.file)}" alt="">`).join('')}</div></div>`;
 }
 function headed(item) {
-  const text = String(item.text || '');
-  const match = text.match(/^([^.]{3,56})\.\s+(.+)$/);
-  return { heading: match ? match[1] : '', text: match ? match[2] : text, refs: item.refs, inference: item.inference };
+  const text = String(item.text || '').trim();
+  const colon = text.match(/^([^:]{3,56}):\s+(.+)$/);
+  if (colon) return { heading: colon[1], text: colon[2], refs: item.refs, inference: item.inference };
+  const period = text.match(/^(.+?)\.\s+(.+)$/);
+  if (period) return { heading: period[1], text: period[2], refs: item.refs, inference: item.inference };
+  return { heading: text.replace(/\.$/, ''), text: '', refs: item.refs, inference: item.inference };
 }
 function lesson(items) {
   return items.map(item => {
     const row = item.heading ? item : headed(item);
-    return `<div class="step-card ${row.inference ? 'inference' : ''}">${row.inference ? '<div class="kicker">Inference</div>' : ''}${row.heading ? `<h2>${esc(row.heading)}</h2>` : ''}<p>${esc(row.text)}</p><div>${refs(row.refs)}</div></div>`;
+    return `<div class="step-card ${row.inference ? 'inference' : ''}">${row.inference ? '<div class="kicker">Inference</div>' : ''}${row.heading ? `<h2>${esc(row.heading)}</h2>` : ''}${row.text ? `<p>${esc(row.text)}</p>` : ''}<div>${refs(row.refs)}</div></div>`;
   }).join('');
 }
 function steps(ids) {
@@ -481,18 +560,23 @@ function renderRules(view) {
 function renderAccounts(view) {
   const month = desk.nyParts(new Date()).ymd.slice(0, 7);
   const report = cash.cashReport({ expenses: state.expenses, payouts: state.payouts, fees: state.fees }, month);
-  const current = state.accounts.find(a => a.current);
-  const progress = current ? cash.accountProgress(current) : null;
+  const currents = currentAccounts();
   const past = state.accounts.filter(a => !a.current);
+  const currentCard = (a) => {
+    const progress = cash.accountProgress(a);
+    return `<div class="card"><div class="kicker">Currently on</div><h2>${esc(a.nickname)}</h2>
+      <p>${esc(a.firm)} · ${esc(a.stage)} · size ${cashMoney(a.size)} · balance ${cashMoney(a.balance)}</p>
+      <p class="tiny">${progress && progress.toTarget != null ? 'From your numbers: ' + cashMoney(progress.toTarget) + ' versus a ' + cashMoney(progress.target) + ' target. ' : ''}${progress && progress.room != null ? 'Room to your drawdown line: ' + cashMoney(progress.room) + '. Line at ' + cashMoney(progress.floor) + '.' : ''}</p>
+      <p class="tiny">${esc(progress && progress.explain || '')}</p>
+      <p>${esc(a.notes || '')}</p>
+      <button type="button" class="btn" data-edit="${esc(a.id)}" style="margin-top:10px">Edit</button></div>`;
+  };
   view.innerHTML = `<div class="page-head"><div class="kicker">Accounts</div><h1>Funded accounts.</h1><p class="sub">Cash in and out. Separate from trading P&amp;L.</p></div>
     ${state.backupAccounts ? `<div class="card" style="margin-bottom:14px"><p>The backup has old accounts. Import only those accounts, not the old trades.</p><button type="button" class="btn" id="importAcct">Import accounts from backup</button></div>` : ''}
     <div class="hero"><div class="stat"><div class="kicker">Spent</div><b>${cashMoney(report.spent)}</b></div><div class="stat"><div class="kicker">Payouts</div><b>${cashMoney(report.payouts)}</b></div><div class="stat"><div class="kicker">Net cash</div><b>${cashMoney(report.net)}</b></div></div>
-    <div class="card"><div class="kicker">Currently on</div>${current ? `<h2>${esc(current.nickname)}</h2>      <p>${esc(current.firm)} · ${esc(current.stage)} · size ${cashMoney(current.size)} · balance ${cashMoney(current.balance)}</p>
-      <p class="tiny">${progress && progress.toTarget != null ? 'From your numbers: ' + cashMoney(progress.toTarget) + ' versus a ' + cashMoney(progress.target) + ' target. ' : ''}${progress && progress.room != null ? 'Room to your drawdown line: ' + cashMoney(progress.room) + '. Line at ' + cashMoney(progress.floor) + '.' : ''}</p>
-      <p class="tiny">${esc(progress && progress.explain || '')}</p>
-      <p>${esc(current.notes || '')}</p>` : '<p>No current account yet.</p>'}
-      <button type="button" class="btn primary" id="addAcct" style="margin-top:10px">Add account</button></div>
-    <div class="card" style="margin-top:14px"><h2>History</h2>${past.map(a => `<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(a.nickname)} · ${esc(a.stage)} · ${esc(a.firm)}</span><span><button type="button" class="btn" data-edit="${esc(a.id)}">Edit</button> <button type="button" class="btn" data-del="${esc(a.id)}">Delete</button></span></div>`).join('') || '<p class="tiny">No past accounts.</p>'}${current ? `<div class="row" style="margin-top:10px"><button type="button" class="btn" data-edit="${esc(current.id)}">Edit current</button></div>` : ''}</div>
+    <div class="current-grid">${currents.map(currentCard).join('') || '<div class="card"><p>No current account yet.</p></div>'}</div>
+    <div class="row" style="margin-top:12px"><button type="button" class="btn primary" id="addAcct">Add account</button></div>
+    <div class="card" style="margin-top:14px"><h2>History</h2>${past.map(a => `<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(a.nickname)} · ${esc(a.stage)} · ${esc(a.firm)}</span><span><button type="button" class="btn" data-edit="${esc(a.id)}">Edit</button> <button type="button" class="btn" data-del="${esc(a.id)}">Delete</button></span></div>`).join('') || '<p class="tiny">No past accounts.</p>'}</div>
     <div class="cash-forms">
       <div class="card"><h2>Add expense</h2>
         <div class="form"><label class="f">Account<select id="expAcct"><option value="">No account</option>${state.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.nickname)}</option>`).join('')}</select></label>
@@ -537,7 +621,7 @@ function renderAccounts(view) {
   if (imp) imp.onclick = async () => { state.accounts = await gon.accounts.importBackup(); state.backupAccounts = false; await reload(); };
 }
 function editAccount(existing, done) {
-  const a = existing || { stage: 'evaluation', current: !state.accounts.some(x => x.current) };
+  const a = existing || { stage: 'evaluation', current: true };
   $('#modal').hidden = false;
   $('#modal').innerHTML = `<div class="sheet"><h1 style="font-size:32px">${existing ? 'Edit account' : 'Add account'}</h1>
     <div class="form three" style="margin-top:14px">
@@ -590,7 +674,7 @@ function renderSettings(view) {
   $('#motionSel').value = (state.settings && state.settings.motion) || 'full';
   $('#motionSel').onchange = async () => {
     state.settings = await gon.settings.save({ motion: $('#motionSel').value });
-    if (window.titleFx) window.titleFx.setMode(state.settings.motion);
+    applyMotion();
   };
 }
 
@@ -609,7 +693,7 @@ gon.updater.onStatus(s => { $('#updatePill').hidden = !s || s.status !== 'ready'
     state.logs = logs; state.flow = flow; state.rules = rules; state.settings = settings; state.fresh = fresh; state.notes = notes; state.shots = shots;
     state.accounts = accounts; state.expenses = expenses; state.payouts = payouts; state.fees = fees; state.backupAccounts = !!backupAccounts && !accounts.length;
     state.lesson = Number(settings.eduLesson) || 0;
-    if (window.titleFx) window.titleFx.setMode(settings.motion || 'full');
+    applyMotion();
     const reveal = $('#reveal');
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!params.get('shot') && !reduce && (settings.motion || 'full') !== 'off' && !sessionStorage.getItem('cj-reveal')) {
@@ -630,5 +714,6 @@ window.cj = {
   openTrade,
   focusToday(stage) { state.todayFocus = stage || ''; go('today'); },
   setTheme(theme) { document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light'; },
+  setMotion(mode) { state.settings = { ...(state.settings || {}), motion: mode }; applyMotion(); },
   skipReveal() { const reveal = $('#reveal'); if (reveal) reveal.hidden = true; },
 };

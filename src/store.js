@@ -609,7 +609,6 @@ class Store {
   saveAccount(input) {
     const list = this.listAccounts();
     const row = cleanFunded(input);
-    if (row.current) for (const a of list) a.current = false;
     const i = list.findIndex(a => a.id === row.id);
     if (i >= 0) list[i] = { ...list[i], ...row };
     else list.push(row);

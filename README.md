@@ -1,6 +1,11 @@
-# Cole's Journal (v1.10.0)
+# Cole's Journal (v1.11.0)
 
 A futures trading journal for colehys. The title screen puts the rule streak first. Today is a gated daily flow. Trades stay on this computer.
+
+## What's new in 1.11.0
+- The moving background is gone. The title screen is a plain terminal, with a glow on the rule streak that grows with the streak.
+- Screens, stages, lessons, and dialogs move with short transitions. Numbers count when they change.
+- Several accounts can be current at once. History holds only the past ones.
 
 ## What's new in 1.10.0
 - Teaching content is only from the three Accurate Tradez videos. Other built-in checklists and suggested models are gone.
