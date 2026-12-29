@@ -152,7 +152,7 @@ function createWindow() {
   const sized = /^(\d+)x(\d+)$/.exec(process.env.GON_SIZE || '');
   win = new BrowserWindow({
     width: sized ? Number(sized[1]) : 1440, height: sized ? Number(sized[2]) : 900, minWidth: 1000, minHeight: 660,
-    backgroundColor: '#000000', title: "Cole's Journal",
+    backgroundColor: '#f4f4f2', title: "Cole's Journal",
     icon: path.join(__dirname, 'renderer', 'assets', 'icon.png'),
     autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -205,7 +205,7 @@ app.whenReady().then(() => {
   // gon://shots/<file> and gon://media/<file> serve images from the data folder only
   protocol.handle('gon', (req) => {
     const u = new URL(req.url);
-    const bases = { shots: store.shotsDir, media: store.mediaDir, videos: store.videosDir, thumbs: store.thumbsDir };
+    const bases = { shots: store.shotsDir, media: store.mediaDir, videos: store.videosDir, thumbs: store.thumbsDir, concept: store.conceptDir };
     const base = bases[u.hostname];
     if (!base) return new Response('not found', { status: 404 });
     const file = path.join(base, path.basename(decodeURIComponent(u.pathname)));
@@ -244,6 +244,18 @@ app.whenReady().then(() => {
   ipcMain.handle('gym:save', (_e, row) => store.saveGymDay(row || {}));
   ipcMain.handle('erik:get', () => store.getErik());
   ipcMain.handle('erik:save', (_e, row) => store.saveErik(row || {}));
+  ipcMain.handle('checklist:list', () => store.listChecklist());
+  ipcMain.handle('checklist:save', (_e, row) => store.saveChecklistDay(row || {}));
+  ipcMain.handle('playbookNotes:get', () => store.getPlaybookNotes());
+  ipcMain.handle('playbookNotes:save', (_e, text) => store.savePlaybookNotes(text));
+  ipcMain.handle('concept:list', () => store.listConceptShots());
+  ipcMain.handle('concept:add', async (_e, concept) => {
+    const r = await dialog.showOpenDialog(win, { title: 'Add a chart screenshot', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] }] });
+    if (r.canceled) return store.listConceptShots();
+    for (const file of r.filePaths) store.addConceptShot(concept, file);
+    return store.listConceptShots();
+  });
+  ipcMain.handle('concept:remove', (_e, id) => store.removeConceptShot(id));
   ipcMain.handle('csv:open', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Import trades', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv', 'txt'] }] });
     if (r.canceled || !r.filePaths[0]) return null;

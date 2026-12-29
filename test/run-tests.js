@@ -9,6 +9,7 @@ const { shouldDismissEntrance, shouldReturnToStart } = require('../src/entrance-
 const { normalizeLibrary, pickStartBackground, nextShuffleBackground, fallbackChain, normalizeSpeed } = require('../src/backgrounds');
 const { futuresPnl, rMultiple, report, propStatus, parseCsv, suggestMap, applyCsvMap, sessionFromTime } = require('../src/journal-math');
 const erik = require('../src/data/eriksChecklist');
+const accurate = require('../src/data/accuratePlaybook');
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('  ✓ ' + name); };
@@ -466,6 +467,48 @@ function mockFetch(routes, calls) {
     assert.strictEqual(store.createLog({ date: '2026-12-13', instrument: 'MES', direction: 'short', erikVerdict: 'maybe' }).erikVerdict, '');
     assert.strictEqual(store.listLogs().find(l => l.id === 'old').instrument, 'MNQ');
     assert.ok(!fs.readFileSync(path.join(dir, 'erik.json'), 'utf8').includes('MNQ'));
+  });
+  await test('office checklist and notes leave existing trades untouched', () => {
+    assert.strictEqual(accurate.CHECKLIST.length, 14);
+    assert.strictEqual(accurate.SEQUENCES.length, 4);
+    assert.strictEqual(accurate.videoUrl('M', '1:08'), 'https://www.youtube.com/watch?v=80j1W2haLRQ&t=68s');
+    assert.strictEqual(accurate.BACKTEST_LOG.inference, true);
+    assert.ok(accurate.DIAGRAMS.every(d => d.id !== 'vshape' && d.id !== 'cisd'));
+    const dir = tmp();
+    const logsPath = path.join(dir, 'logs.json');
+    fs.writeFileSync(logsPath, JSON.stringify([{ id: 'keep', date: '2026-11-01', instrument: 'MNQ', direction: 'long', pnl: 12 }]));
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ theme: 'dark', rules: [] }));
+    const before = fs.readFileSync(logsPath, 'utf8');
+    const store = new Store(dir);
+    assert.strictEqual(store.getSettings().theme, 'dark');
+    assert.strictEqual(fs.readFileSync(logsPath, 'utf8'), before);
+    const day = store.saveChecklistDay({ date: '2026-12-28', checks: { daily: true, hunt: true }, noTrade: false, reason: '' });
+    assert.strictEqual(day.checks.daily, true);
+    store.saveChecklistDay({ date: '2026-12-29', checks: { daily: true }, noTrade: true, reason: 'no sequence' });
+    const rows = store.listChecklist();
+    assert.strictEqual(rows.length, 2);
+    assert.strictEqual(rows.find(r => r.date === '2026-12-28').checks.hunt, true);
+    assert.strictEqual(rows.find(r => r.date === '2026-12-29').noTrade, true);
+    assert.strictEqual(store.getPlaybookNotes().text, '');
+    assert.strictEqual(store.savePlaybookNotes('my note').text, 'my note');
+    const pic = path.join(dir, 'chart.png');
+    fs.writeFileSync(pic, Buffer.from('89504e470d0a1a0a', 'hex'));
+    const shot = store.addConceptShot('sweep', pic);
+    assert.strictEqual(store.listConceptShots().length, 1);
+    assert.ok(fs.existsSync(path.join(dir, 'concept-shots', shot.file)));
+    store.removeConceptShot(shot.id);
+    assert.strictEqual(store.listConceptShots().length, 0);
+    const log = store.createLog({
+      date: '2026-12-29', instrument: 'ES', direction: 'short', entry: 100, exit: 90, stop: 104, qty: 1,
+      followedPlan: true, sequence: "Previous day's high or low after Previous session or 6-hour",
+      checklist: { date: '2026-12-29', checks: { daily: true }, noTrade: false, reason: '' },
+      screenshots: [],
+    });
+    assert.strictEqual(log.followedPlan, true);
+    assert.strictEqual(log.checklist.date, '2026-12-29');
+    assert.strictEqual(log.resultR, 2.5);
+    assert.strictEqual(store.listLogs().find(l => l.id === 'keep').pnl, 12);
+    assert.ok(!fs.readFileSync(path.join(dir, 'checklist.json'), 'utf8').includes('MNQ'));
   });
   console.log(`\n${passed} tests passed`);
 })().catch(e => { console.error('FAILED:', e); process.exit(1); });

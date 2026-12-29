@@ -1,6 +1,12 @@
-# Cole's Journal (v1.6.0)
+# Cole's Journal (v1.7.0)
 
-A futures trading journal for colehys. Black, white, and grey, with a soft pastel on P&amp;L. Trades stay on this computer.
+A futures trading journal for colehys. A light office, with pastel green and red only on wins and losses. Trades stay on this computer.
+
+## What's new in 1.7.0
+- Office is the home screen: routes to the daily checklist, the playbook, the trade log, and the calendar.
+- Playbook holds the Accurate Tradez notes, with video timestamps, diagrams, and room for your own notes, setups, and chart screenshots.
+- The daily checklist saves per day and starts empty the next day. A trade can keep that day's checklist, the sequence, whether the plan was followed, and screenshots.
+- A saved dark theme stays dark. A fresh install opens in the light office.
 
 ## What's new in 1.6.0
 - **Erik's Checklist** is a five-step gate from "How to Stop Pattern Trading". A step stays locked until the one before it is complete. The verdict is SKIP, Worth a shot, or A+.

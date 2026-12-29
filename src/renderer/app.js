@@ -12,8 +12,8 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const math = window.journalMathApi;
 const PAGES = [
-  ['home', 'Home'], ['trades', 'Trades'], ['analytics', 'Analytics'], ['calendar', 'Calendar'], ['gym', 'Gym'],
-  ['playbook', 'Playbook'], ['erik', "Erik's Checklist"], ['journal', 'Daily journal'], ['education', 'Education'], ['motivation', 'Motivation'],
+  ['home', 'Office'], ['checklist', 'Checklist'], ['playbook', 'Playbook'], ['trades', 'Trades'], ['calendar', 'Calendar'], ['analytics', 'Analytics'], ['gym', 'Gym'],
+  ['erik', "Erik's Checklist"], ['journal', 'Daily journal'], ['education', 'Education'], ['motivation', 'Motivation'],
   ['accounts', 'Accounts'], ['import', 'Import'], ['settings', 'Settings'],
 ];
 const MISTAKES = ['Revenge', 'No setup', 'Chased', 'Early entry', 'Moved stop', 'Oversize', 'FOMO'];
@@ -21,6 +21,7 @@ const EMOTIONS = ['Calm', 'Patient', 'Anxious', 'Frustrated', 'Confident', 'Tilt
 const state = {
   page: 'home', logs: [], accounts: [], playbook: [], days: [], gym: [], education: [], motivation: [], recaps: [],
   erik: { checks: {}, red: {} },
+  checklist: [], conceptShots: [], playbookNotes: { text: '' }, checkDate: null,
   settings: null, accountId: 'all', q: '', detail: null, form: null, day: null, importText: '', importMap: null,
   update: { status: 'idle' },
 };
@@ -75,20 +76,25 @@ function renderNav() {
 function go(page) {
   state.page = PAGES.some(p => p[0] === page) ? page : 'home';
   state.detail = null;
+  $$('.drawer').forEach(n => n.remove());
   renderNav();
   const view = $('#view');
   view.onclick = null;
   view.innerHTML = '';
+  view.classList.remove('enter');
   try { renderPage(view); }
   catch (err) { console.log('[renderer] page', err && err.stack || err); view.innerHTML = `<div class="empty">This page hit an error. It was logged, and the rest of the app is still open.</div>`; }
+  void view.offsetWidth;
+  view.classList.add('enter');
 }
 function renderPage(view) {
-  if (state.page === 'home') renderHome(view);
+  if (state.page === 'home') renderOffice(view);
+  else if (state.page === 'checklist') renderChecklist(view);
   else if (state.page === 'trades') renderTrades(view);
   else if (state.page === 'analytics') renderAnalytics(view);
   else if (state.page === 'calendar') renderCalendar(view);
   else if (state.page === 'gym') renderGym(view);
-  else if (state.page === 'playbook') renderPlaybook(view);
+  else if (state.page === 'playbook') renderModel(view);
   else if (state.page === 'erik') renderErik(view);
   else if (state.page === 'journal') renderJournal(view);
   else if (state.page === 'education') renderEducation(view);
@@ -227,7 +233,7 @@ function openTrade(id) {
 function mountDetail(l) {
   $$('.drawer').forEach(n => n.remove());
   if (!l) return;
-  const shots = (l.screenshots || []).map(n => `<img class="shot" src="gon://shots/${encodeURIComponent(n)}" alt="">`).join('');
+  const shots = (l.screenshots || []).map(n => `<button type="button" class="shot-open" data-full="gon://shots/${encodeURIComponent(n)}"><img class="shot" src="gon://shots/${encodeURIComponent(n)}" alt=""></button>`).join('');
   const el = document.createElement('aside');
   el.className = 'drawer';
   el.innerHTML = `<div class="row between"><h1 style="font-size:18px">${esc(l.instrument)} ${esc(l.direction)}</h1><button type="button" class="icon-btn" id="closeDetail">✕</button></div>
@@ -236,6 +242,9 @@ function mountDetail(l) {
     <p>${fieldLine('Qty', l.qty || 1)} ${fieldLine('Entry', l.entry)} ${fieldLine('Exit', l.exit)} ${fieldLine('Stop', l.stop)} ${fieldLine('Target', l.target)}</p>
     <p>${fieldLine('Fees', l.fees)} ${fieldLine('MAE', l.mae)} ${fieldLine('MFE', l.mfe)} ${fieldLine('Session', l.session)} ${fieldLine('Confidence', l.confidence)}</p>
     <p><b>Setup</b> ${esc(l.setup || '—')}</p>
+    <p><b>Sequence</b> ${esc(l.sequence || '—')}</p>
+    <p><b>Plan</b> ${l.followedPlan === true ? 'Followed' : l.followedPlan === false ? 'Not followed' : '—'}</p>
+    <p><b>Checklist</b> ${l.checklist ? esc(l.checklist.date) + ' · ' + Object.keys(l.checklist.checks || {}).length + ' ticked' + (l.checklist.noTrade ? ' · no trade' : '') : '—'}</p>
     <p><b>Erik</b> ${esc(l.erikVerdict || '—')}</p>
     <p><b>Mistakes</b> ${(l.mistakes || []).map(esc).join(', ') || '—'}</p>
     <p><b>Emotions</b> ${(l.emotions || []).map(esc).join(', ') || '—'}</p>
@@ -244,6 +253,7 @@ function mountDetail(l) {
     <div class="row" style="margin-top:12px"><button type="button" class="btn" id="editTrade">Edit</button><button type="button" class="btn danger" id="delTrade">Delete</button></div>`;
   document.body.appendChild(el);
   $('#closeDetail').onclick = () => { state.detail = null; el.remove(); };
+  $$('[data-full]', el).forEach(b => b.onclick = () => openLightbox(b.dataset.full));
   $('#editTrade').onclick = () => openTradeForm(l);
   $('#delTrade').onclick = async () => {
     await gon.logs.remove(l.id);
@@ -256,8 +266,10 @@ function mountDetail(l) {
 }
 function fieldLine(k, v) { return `<span class="tiny muted">${k}</span> <span class="mono">${esc(v ?? '—')}</span> `; }
 
+let formDraft = { shots: [], checklist: null };
 function openTradeForm(existing) {
   const l = existing || {};
+  formDraft = { shots: (l.screenshots || []).slice(), checklist: l.checklist || null };
   const accounts = state.accounts.map(a => `<option value="${esc(a.id)}" ${a.id === l.accountId ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
   const setups = state.playbook.map(p => `<option ${p.name === l.setup ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   $('#modal').hidden = false;
@@ -288,6 +300,8 @@ function openTradeForm(existing) {
       <label class="f">mfe<input id="fMfe" inputmode="decimal" value="${esc(l.mfe ?? '')}"></label>
       <label class="f">confidence<select id="fConf">${[1, 2, 3, 4, 5].map(n => `<option ${Number(l.confidence) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="f">setup<input id="fSetup" list="setupList" value="${esc(l.setup || '')}"></label>
+      <label class="f">sequence<select id="fSeq"><option value="">—</option>${(window.accuratePlaybookApi ? window.accuratePlaybookApi.SEQUENCES : []).map(r => { const v = r[0] + ' after ' + r[1]; return `<option ${l.sequence === v ? 'selected' : ''}>${esc(v)}</option>`; }).join('')}</select></label>
+      <label class="f">followed the plan<select id="fPlan"><option value="">—</option><option value="yes" ${l.followedPlan === true ? 'selected' : ''}>yes</option><option value="no" ${l.followedPlan === false ? 'selected' : ''}>no</option></select></label>
     </div></div>
     <datalist id="instList">${['MNQ', 'MES', 'NQ', 'ES', 'MYM', 'YM', 'MGC', 'GC'].map(s => `<option value="${s}">`).join('')}</datalist>
     <datalist id="setupList">${setups}</datalist>
@@ -297,6 +311,11 @@ function openTradeForm(existing) {
       <label class="f" style="max-width:280px">erik checklist<select id="fErik"><option value="">—</option>${['SKIP', 'Worth a shot', 'A+'].map(v => `<option value="${v}" ${l.erikVerdict === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <button type="button" class="btn sm" id="fErikFill">Use current</button>
     </div></div>
+    <div class="form-block"><div class="kicker">checklist and screenshots</div>
+      <div class="row"><button type="button" class="btn sm" id="fAttach">Attach checklist for this date</button><span class="tiny muted" id="fCheckState">${l.checklist ? esc(l.checklist.date) + ' attached' : 'none attached'}</span></div>
+      <div class="row" style="margin-top:10px"><button type="button" class="btn sm" id="fShots">Add screenshots</button></div>
+      <div class="shots" id="fShotList"></div>
+    </div>
     <label class="f" style="margin-top:18px">notes<textarea id="fNotes" rows="3">${esc(l.notes || '')}</textarea></label>
     <div id="fPreview" class="kicker" style="margin-top:14px"></div>
     <div class="row" style="margin-top:22px"><button type="button" class="btn primary" id="saveTrade">Save trade</button><button type="button" class="btn ghost" id="cancelTrade">Cancel</button></div>
@@ -310,6 +329,24 @@ function openTradeForm(existing) {
     $('#fPreview').innerHTML = 'Auto P&L ' + pnlBit + ' · R ' + rBit + (draft.session ? ' · ' + esc(draft.session) : '');
   };
   $$('#modal input, #modal select').forEach(el => el.oninput = preview);
+  const paintShots = () => {
+    $('#fShotList').innerHTML = formDraft.shots.map(n => `<span><button type="button" data-full="gon://shots/${encodeURIComponent(n)}"><img src="gon://shots/${encodeURIComponent(n)}" alt=""></button> <button type="button" class="btn ghost sm" data-drop="${esc(n)}">remove</button></span>`).join('');
+    $$('[data-full]', $('#fShotList')).forEach(b => b.onclick = () => openLightbox(b.dataset.full));
+    $$('[data-drop]', $('#fShotList')).forEach(b => b.onclick = () => { formDraft.shots = formDraft.shots.filter(n => n !== b.dataset.drop); paintShots(); });
+  };
+  paintShots();
+  $('#fShots').onclick = async () => {
+    const names = await gon.shots.pick();
+    formDraft.shots = formDraft.shots.concat(names || []);
+    paintShots();
+  };
+  $('#fAttach').onclick = () => {
+    const date = $('#fDate').value;
+    const day = (state.checklist || []).find(d => d.date === date);
+    if (!day) { toast('No checklist saved for that date'); return; }
+    formDraft.checklist = { date: day.date, checks: day.checks || {}, noTrade: !!day.noTrade, reason: day.reason || '' };
+    $('#fCheckState').textContent = date + ' attached';
+  };
   $('#fErikFill').onclick = () => {
     const api = window.eriksChecklistApi;
     if (!api) return;
@@ -347,7 +384,8 @@ function readForm() {
     stop: $('#fStop').value, target: $('#fTarget').value, fees: $('#fFees').value, mae: $('#fMae').value, mfe: $('#fMfe').value,
     confidence: $('#fConf').value, setup: $('#fSetup').value.trim(), notes: $('#fNotes').value, mistakes, emotions,
     erikVerdict: $('#fErik').value,
-    pnl: pnlRaw, followedPlan: mistakes.length ? false : null, rulesBroken: mistakes,
+    sequence: $('#fSeq').value, screenshots: formDraft.shots.slice(), checklist: formDraft.checklist,
+    pnl: pnlRaw, followedPlan: $('#fPlan').value === 'yes' ? true : $('#fPlan').value === 'no' ? false : null, rulesBroken: mistakes,
   };
 }
 
@@ -977,12 +1015,14 @@ window.cj = {
 (async function boot() {
   try {
     state.settings = await gon.settings.get();
-    applyTheme(state.settings.theme || 'dark');
-    const [logs, accounts, playbook, days, gym, education, motivation, recaps, erik] = await Promise.all([
+    applyTheme(state.settings.theme || 'light');
+    const [logs, accounts, playbook, days, gym, education, motivation, recaps, erik, checklist, conceptShots, playbookNotes] = await Promise.all([
       gon.logs.list(), gon.accounts.list(), gon.playbook.list(), gon.days.list(), gon.gym.list(), gon.edu.list(), gon.motivation.list(), gon.recap.list(), gon.erik.get(),
+      gon.checklist.list(), gon.concept.list(), gon.playbookNotes.get(),
     ]);
     state.logs = logs; state.accounts = accounts; state.playbook = playbook; state.days = days; state.gym = gym;
     state.erik = erik && erik.checks ? erik : { checks: {}, red: {} };
+    state.checklist = checklist || []; state.conceptShots = conceptShots || []; state.playbookNotes = playbookNotes || { text: '' };
     state.education = education; state.motivation = motivation; state.recaps = recaps;
     gon.app.version().then(v => { const el = $('#sideVer'); if (el) el.textContent = 'v' + v; }).catch(() => {});
     gon.updater.onStatus(s => { state.update = s; const pill = $('#updatePill'); if (pill) pill.hidden = s.status !== 'ready'; });

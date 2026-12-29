@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' gon: journal-media: data:; media-src 'self' gon: journal-media: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'; frame-src https://www.youtube.com https://www.youtube-nocookie.com">
@@ -38,7 +38,10 @@
 </div>
 <div class="toast" id="toast"></div>
 <div class="update-pill" id="updatePill" hidden><span>Update ready</span><button type="button" class="btn primary sm" id="updateRestart">Restart</button></div>
+<div class="lightbox" id="lightbox" hidden><button type="button" class="btn" id="lightboxClose">close</button><img id="lightboxImg" alt=""></div>
+<script src="../data/accuratePlaybook.js"></script>
 <script src="../data/eriksChecklist.js"></script>
+<script src="office.js"></script>
 <script src="../journal-math.js"></script>
 <script src="../media-path.js"></script>
 <script src="../sessions.js"></script>

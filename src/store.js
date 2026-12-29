@@ -14,7 +14,7 @@ const DEFAULT_SETTINGS = {
   pollMinutes: 15,
   bearerToken: '',
   splash: true,
-  theme: 'dark', // light | dark | system
+  theme: 'light', // light | dark | system
   eduMentors: [],
   themeSong: { enabled: true, volume: 0.7, file: '', name: '' },
   startScreen: { mode: 'random', fit: 'fill', selectedId: 'default', lastId: '', items: [] },
@@ -62,6 +62,10 @@ class Store {
     this.daysFile = path.join(dir, 'days.json');
     this.gymFile = path.join(dir, 'gym.json');
     this.erikFile = path.join(dir, 'erik.json');
+    this.checklistFile = path.join(dir, 'checklist.json');
+    this.conceptFile = path.join(dir, 'concept-shots.json');
+    this.conceptDir = path.join(dir, 'concept-shots');
+    this.playbookNotesFile = path.join(dir, 'playbook-notes.json');
     this._backupOnce();
     this.videosDir = path.join(dir, 'videos');
     this.thumbsDir = path.join(dir, 'thumbs');
@@ -75,6 +79,7 @@ class Store {
     fs.mkdirSync(this.bgDir, { recursive: true });
     fs.mkdirSync(this.motiveDir, { recursive: true });
     fs.mkdirSync(this.recapDir, { recursive: true });
+    fs.mkdirSync(this.conceptDir, { recursive: true });
   }
 
   // ---------- settings ----------
@@ -240,6 +245,8 @@ class Store {
       playbookId: String(input.playbookId || ''),
       session: String(input.session || ''),
       erikVerdict: cleanErikVerdict(input.erikVerdict),
+      sequence: String(input.sequence || '').slice(0, 160),
+      checklist: cleanChecklistSnap(input.checklist),
     };
     for (const f of NUM_FIELDS) o[f] = toNum(input[f]);
     if (!o.session && o.time) o.session = sessionFromTime(o.time);
@@ -700,12 +707,83 @@ class Store {
     writeJSON(this.erikFile, next);
     return { checks: next.checks, red: next.red };
   }
+
+  listChecklist() {
+    const rows = readJSON(this.checklistFile, []);
+    return Array.isArray(rows) ? rows : [];
+  }
+  saveChecklistDay(input) {
+    input = input || {};
+    const date = String(input.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date must be YYYY-MM-DD');
+    const row = {
+      date,
+      checks: boolMap(input.checks),
+      noTrade: input.noTrade === true,
+      reason: String(input.reason || '').slice(0, 240),
+      updatedAt: Date.now(),
+    };
+    const rows = this.listChecklist().filter(d => d && d.date !== date);
+    rows.push(row);
+    rows.sort((a, b) => a.date.localeCompare(b.date));
+    writeJSON(this.checklistFile, rows);
+    return row;
+  }
+
+  getPlaybookNotes() {
+    const raw = readJSON(this.playbookNotesFile, {});
+    return { text: String((raw && raw.text) || '').slice(0, 20000) };
+  }
+  savePlaybookNotes(text) {
+    const row = { text: String(text || '').slice(0, 20000), updatedAt: Date.now() };
+    writeJSON(this.playbookNotesFile, row);
+    return { text: row.text };
+  }
+
+  listConceptShots() {
+    const rows = readJSON(this.conceptFile, []);
+    return Array.isArray(rows) ? rows : [];
+  }
+  addConceptShot(concept, srcPath) {
+    const id = String(concept || '');
+    if (!/^[a-z0-9-]{1,40}$/.test(id)) throw new Error('unknown concept');
+    const ext = (path.extname(srcPath) || '.png').toLowerCase();
+    if (!['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'].includes(ext)) throw new Error('unsupported image type ' + ext);
+    const file = crypto.randomUUID() + ext;
+    fs.copyFileSync(srcPath, path.join(this.conceptDir, file));
+    const row = { id: crypto.randomUUID(), concept: id, file, createdAt: Date.now() };
+    const rows = this.listConceptShots();
+    rows.push(row);
+    writeJSON(this.conceptFile, rows);
+    return row;
+  }
+  removeConceptShot(id) {
+    const rows = this.listConceptShots();
+    const row = rows.find(r => r.id === id);
+    if (row) {
+      try { fs.unlinkSync(path.join(this.conceptDir, path.basename(row.file))); } catch {}
+    }
+    const next = rows.filter(r => r.id !== id);
+    writeJSON(this.conceptFile, next);
+    return next;
+  }
 }
 
 const MENTOR_COLORS = ['#6ea8fe', '#e09f6d', '#7dcea0', '#d4a5d8', '#8fd0c6', '#e8c87a', '#f0a0a0', '#b0b7c3'];
 const ERIK_VERDICTS = ['SKIP', 'Worth a shot', 'A+'];
 function cleanErikVerdict(v) {
   return ERIK_VERDICTS.includes(v) ? v : '';
+}
+function cleanChecklistSnap(v) {
+  if (!v || typeof v !== 'object') return null;
+  const date = String(v.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  return {
+    date,
+    checks: boolMap(v.checks),
+    noTrade: v.noTrade === true,
+    reason: String(v.reason || '').slice(0, 240),
+  };
 }
 function boolMap(o) {
   const out = {};
