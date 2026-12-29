@@ -68,6 +68,9 @@ class Store {
     this.playbookNotesFile = path.join(dir, 'playbook-notes.json');
     this.flowFile = path.join(dir, 'flow.json');
     this.rulesFile = path.join(dir, 'desk-rules.json');
+    this.expensesFile = path.join(dir, 'expenses.json');
+    this.payoutsFile = path.join(dir, 'payouts.json');
+    this.feesFile = path.join(dir, 'fees.json');
     this._backupOnce();
     this.videosDir = path.join(dir, 'videos');
     this.thumbsDir = path.join(dir, 'thumbs');
@@ -111,7 +114,10 @@ class Store {
       song.name = String(song.name || '');
       next.themeSong = song;
     }
-    if (patch.theme) next.theme = ['light', 'dark', 'system'].includes(patch.theme) ? patch.theme : cur.theme || 'dark';
+    if (patch.theme) next.theme = ['light', 'dark', 'system'].includes(patch.theme) ? patch.theme : cur.theme || 'light';
+    if (patch.motion) next.motion = ['full', 'calm', 'off'].includes(patch.motion) ? patch.motion : (cur.motion || 'full');
+    if (Object.prototype.hasOwnProperty.call(patch, 'lastAccountId')) next.lastAccountId = String(patch.lastAccountId || '');
+    if (Object.prototype.hasOwnProperty.call(patch, 'eduLesson')) next.eduLesson = Math.max(0, Number(patch.eduLesson) || 0);
     if (patch.goals) next.goals = { ...cur.goals, ...patch.goals, maxTrades: Math.max(1, Math.min(50, Number(patch.goals.maxTrades) || cur.goals.maxTrades || 3)) };
     if (patch.startScreen) {
       const incoming = patch.startScreen;
@@ -600,14 +606,12 @@ class Store {
 
   listAccounts() {
     const saved = readJSON(this.accountsFile, null);
-    if (Array.isArray(saved)) return saved;
-    const seeded = defaultAccounts();
-    writeJSON(this.accountsFile, seeded);
-    return seeded;
+    return Array.isArray(saved) ? saved : [];
   }
   saveAccount(input) {
     const list = this.listAccounts();
-    const row = cleanAccount(input);
+    const row = cleanFunded(input);
+    if (row.current) for (const a of list) a.current = false;
     const i = list.findIndex(a => a.id === row.id);
     if (i >= 0) list[i] = { ...list[i], ...row };
     else list.push(row);
@@ -616,6 +620,36 @@ class Store {
   }
   deleteAccount(id) {
     const list = this.listAccounts().filter(a => a.id !== id);
+    writeJSON(this.accountsFile, list);
+    return list;
+  }
+  listExpenses() { const rows = readJSON(this.expensesFile, []); return Array.isArray(rows) ? rows : []; }
+  saveExpense(input) { return saveCashRow(this.expensesFile, this.listExpenses(), cleanExpense(input)); }
+  deleteExpense(id) { return dropCashRow(this.expensesFile, this.listExpenses(), id); }
+  listPayouts() { const rows = readJSON(this.payoutsFile, []); return Array.isArray(rows) ? rows : []; }
+  savePayout(input) { return saveCashRow(this.payoutsFile, this.listPayouts(), cleanPayout(input)); }
+  deletePayout(id) { return dropCashRow(this.payoutsFile, this.listPayouts(), id); }
+  listFees() { const rows = readJSON(this.feesFile, []); return Array.isArray(rows) ? rows : []; }
+  saveFee(input) { return saveCashRow(this.feesFile, this.listFees(), cleanFee(input)); }
+  deleteFee(id) { return dropCashRow(this.feesFile, this.listFees(), id); }
+  importBackupAccounts(backupDir) {
+    const rows = readJSON(path.join(backupDir, 'accounts.json'), []);
+    if (!Array.isArray(rows) || !rows.length) return this.listAccounts();
+    const list = this.listAccounts();
+    for (const old of rows) {
+      if (!old || list.some(a => a.id === old.id)) continue;
+      list.push(cleanFunded({
+        id: old.id,
+        firm: old.broker || old.firm || '',
+        nickname: old.name || old.nickname || 'Imported account',
+        size: old.balance || old.size || 0,
+        stage: 'evaluation',
+        startDate: '',
+        balance: old.balance || 0,
+        notes: 'Imported from the backup. Old trades were not imported.',
+        current: false,
+      }));
+    }
     writeJSON(this.accountsFile, list);
     return list;
   }
@@ -820,6 +854,80 @@ const MENTOR_COLORS = ['#6ea8fe', '#e09f6d', '#7dcea0', '#d4a5d8', '#8fd0c6', '#
 const ERIK_VERDICTS = ['SKIP', 'Worth a shot', 'A+'];
 function cleanErikVerdict(v) {
   return ERIK_VERDICTS.includes(v) ? v : '';
+}
+function moneyNum(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+function cleanFunded(input) {
+  input = input || {};
+  const stages = ['evaluation', 'funded', 'passed', 'blown', 'closed'];
+  return {
+    id: String(input.id || crypto.randomUUID()),
+    firm: String(input.firm || '').slice(0, 80),
+    nickname: String(input.nickname || input.name || 'Account').slice(0, 80),
+    size: moneyNum(input.size),
+    stage: stages.includes(input.stage) ? input.stage : 'evaluation',
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(input.startDate || '') ? input.startDate : '',
+    balance: moneyNum(input.balance),
+    profitTarget: moneyNum(input.profitTarget),
+    drawdownLimit: moneyNum(input.drawdownLimit),
+    notes: String(input.notes || '').slice(0, 2000),
+    current: input.current === true,
+  };
+}
+function cleanExpense(input) {
+  input = input || {};
+  const cats = ['evaluation', 'reset', 'activation', 'subscription', 'data', 'other'];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date || '')) throw new Error('date must be YYYY-MM-DD');
+  return {
+    id: String(input.id || crypto.randomUUID()),
+    accountId: String(input.accountId || ''),
+    accountName: String(input.accountName || '').slice(0, 80),
+    date: input.date,
+    category: cats.includes(input.category) ? input.category : 'other',
+    amount: moneyNum(input.amount),
+    note: String(input.note || '').slice(0, 400),
+  };
+}
+function cleanPayout(input) {
+  input = input || {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date || '')) throw new Error('date must be YYYY-MM-DD');
+  return {
+    id: String(input.id || crypto.randomUUID()),
+    accountId: String(input.accountId || ''),
+    accountName: String(input.accountName || '').slice(0, 80),
+    date: input.date,
+    amount: moneyNum(input.amount),
+    note: String(input.note || '').slice(0, 400),
+  };
+}
+function cleanFee(input) {
+  input = input || {};
+  if (!/^\d{4}-\d{2}$/.test(input.startMonth || '')) throw new Error('start month must be YYYY-MM');
+  const stopped = input.stoppedMonth ? String(input.stoppedMonth).slice(0, 7) : '';
+  if (stopped && !/^\d{4}-\d{2}$/.test(stopped)) throw new Error('stop month must be YYYY-MM');
+  return {
+    id: String(input.id || crypto.randomUUID()),
+    accountId: String(input.accountId || ''),
+    accountName: String(input.accountName || '').slice(0, 80),
+    category: String(input.category || 'subscription').slice(0, 40),
+    amount: moneyNum(input.amount),
+    note: String(input.note || '').slice(0, 400),
+    startMonth: input.startMonth,
+    stoppedMonth: stopped,
+  };
+}
+function saveCashRow(file, list, row) {
+  const i = list.findIndex(x => x.id === row.id);
+  if (i >= 0) list[i] = row; else list.push(row);
+  writeJSON(file, list);
+  return row;
+}
+function dropCashRow(file, list, id) {
+  const next = list.filter(x => x.id !== id);
+  writeJSON(file, next);
+  return next;
 }
 function cleanRuleChecks(list) {
   if (!Array.isArray(list)) return [];

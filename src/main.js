@@ -159,7 +159,10 @@ function createWindow() {
     autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: process.env.GON_TAB ? { tab: process.env.GON_TAB } : {} });
+  const query = {};
+  if (process.env.GON_TAB) query.tab = process.env.GON_TAB;
+  if (process.env.GON_SHOT) query.shot = '1';
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query });
   win.once('ready-to-show', () => { if (!process.env.GON_SHOT) win.maximize(); win.show(); });
   // Test hook: GON_SHOT=<file.png> captures the window after load, then quits.
   if (process.env.GON_SHOT) {
@@ -265,6 +268,25 @@ app.whenReady().then(() => {
   ipcMain.handle('flow:save', (_e, row) => store.saveFlowDay(row || {}));
   ipcMain.handle('rules:list', () => store.listDeskRules());
   ipcMain.handle('rules:save', (_e, list) => store.saveDeskRules(list || []));
+  ipcMain.handle('expenses:list', () => store.listExpenses());
+  ipcMain.handle('expenses:save', (_e, row) => store.saveExpense(row || {}));
+  ipcMain.handle('expenses:delete', (_e, id) => store.deleteExpense(id));
+  ipcMain.handle('payouts:list', () => store.listPayouts());
+  ipcMain.handle('payouts:save', (_e, row) => store.savePayout(row || {}));
+  ipcMain.handle('payouts:delete', (_e, id) => store.deletePayout(id));
+  ipcMain.handle('fees:list', () => store.listFees());
+  ipcMain.handle('fees:save', (_e, row) => store.saveFee(row || {}));
+  ipcMain.handle('fees:delete', (_e, id) => store.deleteFee(id));
+  ipcMain.handle('accounts:importBackup', () => {
+    const folder = freshStart && freshStart.backup;
+    if (!folder) return store.listAccounts();
+    return store.importBackupAccounts(folder);
+  });
+  ipcMain.handle('accounts:backupHas', () => {
+    const folder = freshStart && freshStart.backup;
+    if (!folder) return false;
+    try { return JSON.parse(fs.readFileSync(path.join(folder, 'accounts.json'), 'utf8')).length > 0; } catch { return false; }
+  });
   ipcMain.handle('fresh:status', () => freshStart);
   ipcMain.handle('fresh:restore', () => {
     const result = restoreBackup(app.getPath('userData'), freshStart && freshStart.backup);

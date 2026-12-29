@@ -394,7 +394,7 @@ function mockFetch(routes, calls) {
     assert.strictEqual(store.listLogs()[0].instrument, 'MNQ');
     assert.strictEqual(store.getSettings().theme, 'light');
     assert.strictEqual(store.getSettings().rules.length, 0);
-    assert.strictEqual(store.listAccounts().length, 2);
+    assert.strictEqual(store.listAccounts().length, 0);
   });
   await test('gym days are stored apart from trades', () => {
     const dir = tmp();
@@ -547,8 +547,45 @@ function mockFetch(routes, calls) {
     assert.strictEqual(wins.current, 0);
     const edited = desk.winStreak([{ date: '2026-12-24', pnl: 10 }, { date: '2026-12-28', pnl: 4 }]);
     assert.strictEqual(edited.current, 2);
-    const xp = desk.processXp([{ followedPlan: false, offPlan: true, pnl: 500, qty: 9 }], [{ prepDone: true, reviewDone: true }]);
-    assert.strictEqual(xp.xp, 10 + 10 + 5 + 4);
+    assert.strictEqual(typeof desk.processXp, 'undefined');
+  });
+  await test('account cash totals follow expenses, fees, payouts, edits, and deletes', () => {
+    const cash = require('../src/cash-math');
+    const dir = tmp();
+    const store = new Store(dir);
+    const acct = store.saveAccount({ nickname: 'DEMO eval', firm: 'Demo firm', size: 50000, balance: 50800, profitTarget: 3000, drawdownLimit: 2000, stage: 'evaluation', current: true, startDate: '2026-12-01' });
+    store.saveExpense({ accountId: acct.id, accountName: acct.nickname, date: '2026-12-02', category: 'evaluation', amount: 150, note: 'DEMO' });
+    store.saveExpense({ accountId: '', date: '2026-12-03', category: 'data', amount: 40, note: 'DEMO data' });
+    const fee = store.saveFee({ accountId: acct.id, accountName: acct.nickname, startMonth: '2026-11', amount: 100, category: 'subscription' });
+    store.savePayout({ accountId: acct.id, accountName: acct.nickname, date: '2026-12-10', amount: 500, note: 'DEMO' });
+    let report = cash.cashReport({ expenses: store.listExpenses(), payouts: store.listPayouts(), fees: store.listFees() }, '2026-12');
+    assert.strictEqual(report.spent, 150 + 40 + 200);
+    assert.strictEqual(report.payouts, 500);
+    assert.strictEqual(report.net, 110);
+    assert.strictEqual(report.byAccount[acct.id].spent, 350);
+    assert.strictEqual(report.byMonth['2026-12'].spent, 290);
+    store.saveFee({ ...fee, stoppedMonth: '2026-11' });
+    report = cash.cashReport({ expenses: store.listExpenses(), payouts: store.listPayouts(), fees: store.listFees() }, '2026-12');
+    assert.strictEqual(report.spent, 150 + 40 + 100);
+    const progress = cash.accountProgress(acct);
+    assert.strictEqual(progress.toTarget, 800);
+    assert.strictEqual(progress.room, 2800);
+    store.createLog({ date: '2026-12-11', instrument: 'ES', direction: 'long', accountId: acct.id, entry: 10, stop: 9, exit: 12 });
+    store.deleteAccount(acct.id);
+    assert.strictEqual(store.listAccounts().length, 0);
+    assert.strictEqual(store.listLogs().length, 1);
+    assert.strictEqual(store.listExpenses().length, 2);
+    store.deleteExpense(store.listExpenses()[0].id);
+    report = cash.cashReport({ expenses: store.listExpenses(), payouts: store.listPayouts(), fees: store.listFees() }, '2026-12');
+    assert.strictEqual(report.spent, 40 + 100);
+    const backup = path.join(dir, 'backups', 'before-rebuild-demo');
+    fs.mkdirSync(backup, { recursive: true });
+    fs.writeFileSync(path.join(backup, 'accounts.json'), JSON.stringify([{ id: 'old-a', name: 'Old 50k', broker: 'Demo', balance: 50000 }]));
+    fs.writeFileSync(path.join(backup, 'logs.json'), JSON.stringify([{ id: 'old-trade' }]));
+    const imported = store.importBackupAccounts(backup);
+    assert.strictEqual(imported.length, 1);
+    assert.strictEqual(imported[0].nickname, 'Old 50k');
+    assert.strictEqual(store.listLogs().some(l => l.id === 'old-trade'), false);
   });
   await test('fresh start backs up, resets once, restores, and leaves data alone if the copy fails', () => {
     const dir = tmp();

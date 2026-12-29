@@ -1,5 +1,5 @@
 'use strict';
-// Streaks, month R, and process XP. Computed from saved trades and day records.
+// Streaks and month R. Computed from saved trades and day records.
 
 const TZ = 'America/New_York';
 
@@ -196,35 +196,6 @@ function winStreak(trades) {
   return { current, best };
 }
 
-function processXp(trades, dayRows) {
-  let xp = 0;
-  const notes = [];
-  for (const day of dayRows || []) {
-    if (day && day.prepDone) { xp += 10; notes.push('prep'); }
-    if (day && day.reviewDone) { xp += 10; notes.push('review'); }
-  }
-  for (const trade of trades || []) {
-    if (!trade) continue;
-    xp += 5;
-    if (trade.followedPlan === true) xp += 8;
-    else if (trade.followedPlan === false || trade.offPlan === true) xp += 4;
-  }
-  const level = Math.floor(xp / 40) + 1;
-  return { xp, level, into: xp % 40, need: 40 };
-}
-
-function achievements(trades, dayRows, streak) {
-  const reviews = (dayRows || []).filter(d => d && d.reviewDone).length;
-  const honest = (trades || []).some(t => t && (t.followedPlan === false || t.offPlan === true));
-  return [
-    { id: 'prep', label: 'First prep', earned: (dayRows || []).some(d => d && d.prepDone) },
-    { id: 'review', label: 'First review', earned: reviews >= 1 },
-    { id: 'honest', label: 'Named a broken rule', earned: honest },
-    { id: 'streak5', label: 'Five rule days', earned: (streak && streak.best >= 5) },
-    { id: 'reviews10', label: 'Ten reviews', earned: reviews >= 10 },
-  ];
-}
-
 function brokenRuleCounts(trades) {
   const counts = {};
   for (const trade of trades || []) {
@@ -237,7 +208,7 @@ function brokenRuleCounts(trades) {
 
 const deskMathApi = {
   nyParts, isMarketDay, holidays, validR, monthReport, ruleStreak, winStreak,
-  processXp, achievements, brokenRuleCounts, ruleDay,
+  brokenRuleCounts, ruleDay,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = deskMathApi;
 if (typeof window !== 'undefined') window.deskMathApi = deskMathApi;

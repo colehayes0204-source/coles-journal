@@ -9,7 +9,8 @@ const math = window.journalMathApi;
 const desk = window.deskMathApi;
 const book = window.accuratePlaybookApi;
 const erik = window.eriksChecklistApi;
-const PAGES = [['title', 'Title'], ['today', 'Today'], ['log', 'Log'], ['education', 'Education'], ['rules', 'My Rules'], ['settings', 'Settings']];
+const cash = window.cashMathApi;
+const PAGES = [['title', 'Title'], ['today', 'Today'], ['log', 'Log'], ['accounts', 'Accounts'], ['education', 'Education'], ['rules', 'My Rules'], ['settings', 'Settings']];
 const SUGGESTED = [
   { text: 'Max two trades a day.', source: 'Accurate Tradez, M 12:33' },
   { text: 'Only trade a one-sided market with a clear bias.', source: 'Accurate Tradez, M 13:06' },
@@ -18,7 +19,7 @@ const SUGGESTED = [
   { text: 'If wrong twice, stop for the day.', source: 'Accurate Tradez, M 12:33' },
 ];
 const GATES = ['onesided', 'hunt'];
-const state = { page: 'title', logs: [], flow: [], rules: [], notes: { text: '' }, shots: [], settings: null, fresh: null, cal: null };
+const state = { page: 'title', logs: [], flow: [], rules: [], notes: { text: '' }, shots: [], settings: null, fresh: null, cal: null, logDay: '', accounts: [], expenses: [], payouts: [], fees: [], logAccount: 'all', lesson: 0, backupAccounts: false, todayFocus: '' };
 const params = new URLSearchParams(location.search);
 
 function toast(msg) {
@@ -37,6 +38,10 @@ function money(n) {
   return (v < 0 ? '-' : v > 0 ? '+' : '') + '$' + Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 function pnlClass(n) { return n > 0 ? 'up' : n < 0 ? 'down' : ''; }
+function cashMoney(n) {
+  const v = Number(n) || 0;
+  return (v < 0 ? '-' : '') + '$' + Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
 function prepFailed(day) { return GATES.some(id => day.answers && day.answers[id] === 'no'); }
 
 function renderNav() {
@@ -45,6 +50,8 @@ function renderNav() {
 }
 function go(page) {
   state.page = PAGES.some(p => p[0] === page) ? page : 'title';
+  if (state.page !== 'today') state.todayFocus = '';
+  if (window.titleFx) window.titleFx.setPage(state.page);
   renderNav();
   const view = $('#view');
   view.classList.remove('enter');
@@ -57,6 +64,7 @@ function renderPage(view) {
   if (state.page === 'title') renderTitle(view);
   else if (state.page === 'today') renderToday(view);
   else if (state.page === 'log') renderLog(view);
+  else if (state.page === 'accounts') renderAccounts(view);
   else if (state.page === 'education') renderEducation(view);
   else if (state.page === 'rules') renderRules(view);
   else renderSettings(view);
@@ -88,77 +96,146 @@ function nextAction() {
   return { label: 'Day closed', page: 'today' };
 }
 
+function streakChain() {
+  const todayKey = today();
+  const marks = [];
+  let cursor = todayKey;
+  for (let i = 0; i < 14; i++) {
+    if (desk.isMarketDay(cursor)) {
+      const day = state.flow.find(d => d.date === cursor);
+      const trades = tradesOn(cursor);
+      const ok = day && day.reviewDone && (trades.length ? trades.every(t => t.followedPlan === true) : true);
+      marks.push(ok ? 'on' : 'miss');
+    }
+    const [y, m, d] = cursor.split('-').map(Number);
+    const prev = new Date(Date.UTC(y, m - 1, d - 1));
+    cursor = prev.toISOString().slice(0, 10);
+  }
+  return marks.reverse().map(mark => `<i class="${mark}"></i>`).join('');
+}
 function renderTitle(view) {
   const rules = desk.ruleStreak(state.logs, state.flow);
   const wins = desk.winStreak(state.logs);
   const month = desk.monthReport(state.logs);
-  const xp = desk.processXp(state.logs, state.flow);
   const next = nextAction();
   const fresh = state.fresh || {};
+  const current = state.accounts.find(a => a.current);
+  const empty = !state.logs.length && !state.flow.length;
   view.innerHTML = `${fresh.status === 'failed' ? `<div class="card" style="margin-bottom:16px">The backup failed, so the old journal was left alone. ${esc(fresh.error || '')}</div>` : ''}
-    <div class="kicker">Cole's Journal</div>
+    <div class="kicker">Terminal · ${esc(today())}</div>
     <h1>Follow the plan.</h1>
-    <p class="sub">Level ${xp.level} · ${xp.xp} process XP. Profit does not earn XP.</p>
+    <p class="sub">${empty ? 'The journal is empty. Start with the checklist.' : 'Rule streak first. Then the day.'}${current ? ' · On ' + esc(current.nickname) : ''}</p>
     <div class="hero">
-      <div class="stat"><div class="kicker">Rule streak</div><b id="ruleN">0</b><span>Best ${rules.best}. A broken rule resets it.</span></div>
+      <div class="stat lead"><div class="kicker">Rule streak</div><b id="ruleN">0</b><span>Best ${rules.best}. A broken rule resets it.</span><div class="chain">${streakChain()}</div></div>
       <div class="stat"><div class="kicker">Winning-day streak</div><b id="winN">0</b><span>Best ${wins.best}. Days without trades do not count.</span></div>
-      <div class="stat"><div class="kicker">Month R</div><b id="monthN">0</b><span>${month.flagged.length ? month.flagged.length + ' trade' + (month.flagged.length === 1 ? '' : 's') + ' left out, no valid risk' : 'New York month, valid risk only'}</span></div>
+      <div class="stat"><div class="kicker">Month R</div><b id="monthN">0</b><span>${month.flagged.length ? month.flagged.length + ' left out, no valid risk' : 'New York month, valid risk only'}</span></div>
     </div>
     <div class="card next"><div class="kicker">Next</div><h2 style="margin-top:8px">${esc(next.label)}</h2><button type="button" class="btn primary" id="nextBtn">${esc(next.label)}</button></div>
-    <p class="tiny" style="margin-top:18px">A rule day counts when the review is done and every trade followed the rules. A no-trade day with a finished review counts. Weekends and market holidays never break a streak. Winning days are trading days with net P&amp;L above zero.</p>`;
+    <div class="title-foot">
+      <div class="card"><div class="kicker">Today</div><p>${esc(todayStageLabel())}</p></div>
+      <div class="card"><div class="kicker">Account</div><p>${current ? esc(current.nickname) + ' · ' + esc(current.stage) : 'No current account'}</p></div>
+      <div class="card"><div class="kicker">Last closed day</div><p>${esc(lastClosedLabel())}</p></div>
+    </div>
+    <p class="tiny" style="margin-top:18px">A rule day counts when the review is done and every trade followed the rules. A no-trade day with a finished review counts. Weekends and market holidays never break a streak. Winning days are trading days with net P&amp;L above zero. The moving chart behind this screen is decoration, not a market.</p>`;
   countUp($('#ruleN'), rules.current, '');
   countUp($('#winN'), wins.current, '');
   countUp($('#monthN'), month.r, 'R');
   $('#nextBtn').onclick = () => { if (next.form) openTrade(); else go(next.page); };
 }
 
+function todayStage() {
+  const date = today();
+  const day = flowOn(date);
+  if (state.todayFocus) return state.todayFocus;
+  if (!day.prepDone) return 'prep';
+  if (prepFailed(day) || day.noTrade) return day.reviewDone ? 'review' : 'notrade';
+  if (!tradesOn(date).length) return 'trade';
+  if (!day.reviewDone) return 'log';
+  return 'review';
+}
+function todayStageLabel() {
+  const stage = todayStage();
+  if (stage === 'prep') return 'Prep is still open.';
+  if (stage === 'trade') return 'Prep is clear. Trade or stand aside.';
+  if (stage === 'notrade') return 'No trade. Finish the review.';
+  if (stage === 'log') return 'Trade logged. Review the day.';
+  if (flowOn(today()).reviewDone) return 'Day closed.';
+  return 'Review the day.';
+}
+function lastClosedLabel() {
+  const closed = state.flow.filter(d => d.reviewDone).map(d => d.date).sort();
+  const last = closed[closed.length - 1];
+  if (!last) return 'No review yet.';
+  const trades = tradesOn(last);
+  if (!trades.length) return last + ' · no trade';
+  const pnl = trades.reduce((s, t) => s + (math.tradePnl(t) || 0), 0);
+  return last + ' · ' + money(pnl);
+}
 function renderToday(view) {
   const date = today();
   const day = flowOn(date);
   const failed = prepFailed(day);
+  const stage = todayStage();
   const steps = book.CHECKLIST;
+  const logged = tradesOn(date);
+  const stepOn = { prep: 1, trade: 2, notrade: 2, log: 3, review: 4 }[stage] || 1;
+  const unlocked = day.prepDone;
   view.innerHTML = `<div class="kicker">Today · ${esc(date)}</div><h1>The day.</h1>
     <div class="steps">
-      <div class="step ${!day.prepDone ? 'on' : ''}">1 · Prep</div>
-      <div class="step ${day.prepDone && !failed ? 'on' : ''} ${!day.prepDone ? 'locked' : ''}">2 · Trade or no trade</div>
-      <div class="step ${day.prepDone ? 'on' : 'locked'}">3 · Log</div>
-      <div class="step ${day.reviewDone ? 'on' : ''} ${!day.prepDone ? 'locked' : ''}">4 · Review</div>
+      <button type="button" class="step ${stepOn === 1 ? 'on' : ''}" data-stage="prep">1 · Prep</button>
+      <button type="button" class="step ${stepOn === 2 ? 'on' : ''} ${unlocked ? '' : 'locked'}" data-stage="${failed || day.noTrade ? 'notrade' : 'trade'}" ${unlocked ? '' : 'disabled'}>2 · Trade or no trade</button>
+      <button type="button" class="step ${stepOn === 3 ? 'on' : ''} ${unlocked && !failed && !day.noTrade ? '' : 'locked'}" data-stage="log" ${unlocked && !failed && !day.noTrade ? '' : 'disabled'}>3 · Log</button>
+      <button type="button" class="step ${stepOn === 4 ? 'on' : ''} ${unlocked && (day.noTrade || failed || logged.length) ? '' : 'locked'}" data-stage="review" ${unlocked && (day.noTrade || failed || logged.length) ? '' : 'disabled'}>4 · Review</button>
     </div>
-    <div class="card">${steps.map((step, i) => `<div class="answer"><div><b>${i + 1}. ${esc(step.title)}</b><div class="tiny">${esc(step.detail)}</div></div>
+    ${stage === 'prep' ? `<div class="card">${steps.map((step, i) => `<div class="answer"><div><b>${i + 1}. ${esc(step.title)}</b><div class="tiny">${esc(step.detail)}</div></div>
       <div class="choice"><button type="button" data-step="${step.id}" data-ans="yes" class="${day.answers[step.id] === 'yes' ? 'on' : ''}">Yes</button><button type="button" data-step="${step.id}" data-ans="no" class="${day.answers[step.id] === 'no' ? 'on' : ''}">No</button></div></div>`).join('')}
       <div class="row" style="margin-top:16px"><button type="button" class="btn primary" id="finishPrep">Finish prep</button></div>
-    </div>
-    ${day.prepDone && failed ? `<div class="card" style="margin-top:14px"><h2>No trade</h2><p>A required condition failed. The plan for today is no trade. Finish the review and the day still counts as following the plan.</p><button type="button" class="btn" id="markNo">Mark no trade</button></div>` : ''}
-    ${day.prepDone && !failed ? `<div class="card" style="margin-top:14px"><h2>Trade</h2><p class="tiny">Prep is clear. Log the trade from the plan, or mark no trade if you stood aside.</p><div class="row"><button type="button" class="btn primary" id="logFromPlan">Log a trade</button><button type="button" class="btn" id="markNo">No trade</button></div></div>` : ''}
-    <div class="card" style="margin-top:14px"><h2>Review</h2>
-      <label class="f">What happened<textarea id="reviewNote" rows="3">${esc(day.reviewNote || '')}</textarea></label>
-      <button type="button" class="btn primary" id="finishReview" style="margin-top:12px" ${day.prepDone ? '' : 'disabled'}>Finish review</button>
-    </div>`;
+    </div>` : ''}
+    ${stage === 'notrade' ? `<div class="card"><h2>No trade</h2><p>A required condition failed. The plan for today is no trade. Finish the review and the day still counts as following the plan.</p><button type="button" class="btn primary" id="toReview">Continue to review</button></div>` : ''}
+    ${stage === 'trade' ? `<div class="card"><h2>Trade</h2><p class="tiny">Prep is clear. Log the trade from the plan, or mark no trade if you stood aside.</p><div class="row"><button type="button" class="btn primary" id="logFromPlan">Log a trade</button><button type="button" class="btn" id="markNo">No trade</button></div></div>` : ''}
+    ${stage === 'log' ? `<div class="card"><h2>Log</h2><p class="tiny">Today's trades. A trade taken before prep is marked off plan.</p>
+      <table><thead><tr><th>Time</th><th>Market</th><th>Side</th><th>R</th><th>P&amp;L</th><th>Plan</th></tr></thead><tbody>
+      ${logged.map(t => { const r = desk.validR(t); const pnl = math.tradePnl(t); return `<tr class="click" data-id="${esc(t.id)}"><td>${esc(t.time || '—')}</td><td>${esc(t.instrument)}</td><td>${esc(t.direction)}</td><td>${r == null ? '—' : r + 'R'}</td><td class="pnl ${pnlClass(pnl)}">${money(pnl)}</td><td>${t.followedPlan === true ? 'On plan' : 'Off plan'}</td></tr>`; }).join('') || '<tr><td colspan="6">No trade logged yet.</td></tr>'}
+      </tbody></table>
+      <div class="row" style="margin-top:14px"><button type="button" class="btn" id="logFromPlan">Log another trade</button><button type="button" class="btn primary" id="toReview">Continue to review</button></div></div>` : ''}
+    ${stage === 'review' ? `<div class="card"><h2>Review</h2>
+      <p class="tiny">${logged.length ? logged.length + ' trade' + (logged.length === 1 ? '' : 's') + ' today.' : 'No trade today.'} ${day.reviewDone ? 'Review saved.' : 'Write what happened, then close the day.'}</p>
+      <label class="f">What happened<textarea id="reviewNote" rows="4">${esc(day.reviewNote || '')}</textarea></label>
+      <button type="button" class="btn primary" id="finishReview" style="margin-top:12px">Finish review</button>
+    </div>` : ''}`;
+  $$('[data-stage]', view).forEach(b => b.onclick = () => { if (b.disabled) return; state.todayFocus = b.dataset.stage; renderToday(view); });
   $$('[data-step]', view).forEach(b => b.onclick = async () => {
     const answers = { ...day.answers, [b.dataset.step]: b.dataset.ans };
     await saveFlow({ ...day, answers, prepDone: false });
+    state.todayFocus = 'prep';
     renderToday(view);
   });
-  $('#finishPrep').onclick = async () => {
+  const finishPrep = $('#finishPrep');
+  if (finishPrep) finishPrep.onclick = async () => {
     if (steps.some(s => !day.answers[s.id])) { toast('Answer every step'); return; }
     const noTrade = prepFailed({ answers: day.answers });
     await saveFlow({ ...day, prepDone: true, noTrade });
+    state.todayFocus = noTrade ? 'notrade' : 'trade';
     moment(noTrade ? 'No trade' : 'Prep done');
     renderToday(view);
   };
   const no = $('#markNo');
-  if (no) no.onclick = async () => { await saveFlow({ ...day, noTrade: true }); renderToday(view); };
+  if (no) no.onclick = async () => { await saveFlow({ ...day, noTrade: true }); state.todayFocus = 'notrade'; renderToday(view); };
   const log = $('#logFromPlan');
   if (log) log.onclick = () => openTrade();
-  $('#finishReview').onclick = async () => {
+  const toReview = $('#toReview');
+  if (toReview) toReview.onclick = () => { state.todayFocus = 'review'; renderToday(view); };
+  $$('tr.click', view).forEach(tr => tr.onclick = () => openTrade(state.logs.find(t => t.id === tr.dataset.id)));
+  const finishReview = $('#finishReview');
+  if (finishReview) finishReview.onclick = async () => {
     if (!day.prepDone) { toast('Finish prep first'); return; }
+    if (!day.noTrade && !prepFailed(day) && !tradesOn(date).length) { toast('Log a trade or mark no trade first'); return; }
     const before = desk.ruleStreak(state.logs, state.flow).current;
-    const levelBefore = desk.processXp(state.logs, state.flow).level;
     await saveFlow({ ...day, reviewDone: true, reviewNote: $('#reviewNote').value, noTrade: day.noTrade || prepFailed(day) || !tradesOn(date).length });
     const after = desk.ruleStreak(state.logs, state.flow).current;
-    const levelAfter = desk.processXp(state.logs, state.flow).level;
-    if (levelAfter > levelBefore) moment('Level ' + levelAfter);
-    else if (after > before) moment('Rule streak ' + after);
+    state.todayFocus = 'review';
+    if (after > before) moment('Rule streak ' + after);
+    else if (after < before) moment('Streak reset. Start the next day clean.');
     else moment('Review saved');
     renderToday(view);
   };
@@ -181,8 +258,10 @@ function renderLog(view) {
   const first = new Date(y, m, 1);
   const start = new Date(first);
   start.setDate(1 - ((first.getDay() + 6) % 7));
+  const byAccount = state.logAccount === 'all' ? state.logs : state.logs.filter(t => t.accountId === state.logAccount);
+  const shown = state.logDay ? byAccount.filter(t => t.date === state.logDay) : byAccount;
   const by = {};
-  for (const t of state.logs) {
+  for (const t of byAccount) {
     const pnl = math.tradePnl(t);
     by[t.date] = by[t.date] || { pnl: 0, n: 0 };
     if (pnl != null) by[t.date].pnl += pnl;
@@ -193,23 +272,27 @@ function renderLog(view) {
     const d = new Date(start); d.setDate(start.getDate() + i);
     const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     const cell = by[key];
-    cells += `<button type="button" class="day ${cell ? pnlClass(cell.pnl) : ''}"><div class="tiny">${d.getDate()}</div>${cell ? `<div class="pnl ${pnlClass(cell.pnl)}">${money(cell.pnl)}</div>` : ''}</button>`;
+    cells += `<button type="button" class="day ${cell ? pnlClass(cell.pnl) : ''} ${state.logDay === key ? 'picked' : ''}" data-date="${key}"><div class="tiny">${d.getDate()}</div>${cell ? `<div class="pnl ${pnlClass(cell.pnl)}">${money(cell.pnl)}</div>` : ''}</button>`;
   }
-  const on = state.logs.filter(t => t.followedPlan === true);
-  const off = state.logs.filter(t => t.followedPlan === false || t.offPlan);
+  const on = byAccount.filter(t => t.followedPlan === true);
+  const off = byAccount.filter(t => t.followedPlan === false || t.offPlan);
   const sum = (list) => list.reduce((s, t) => s + (math.tradePnl(t) || 0), 0);
   view.innerHTML = `<div class="kicker">Log</div><h1>Trades.</h1>
     <div class="hero"><div class="stat"><div class="kicker">On plan</div><b>${on.length}</b><span class="pnl ${pnlClass(sum(on))}">${money(sum(on))}</span></div>
     <div class="stat"><div class="kicker">Off plan</div><b>${off.length}</b><span class="pnl ${pnlClass(sum(off))}">${money(sum(off))}</span></div>
     <div class="stat"><div class="kicker">Month R</div><b>${desk.monthReport(state.logs).r}R</b><span>${desk.monthReport(state.logs).flagged.length} without valid risk</span></div></div>
-    <div class="row" style="margin-bottom:12px"><button type="button" class="btn" id="prevM">←</button><b>${cursor.toLocaleString(undefined, { month: 'long', year: 'numeric' })}</b><button type="button" class="btn" id="nextM">→</button><button type="button" class="btn primary" id="newTrade">Log a trade</button></div>
+    <div class="row" style="margin-bottom:12px"><button type="button" class="btn" id="prevM">←</button><b>${cursor.toLocaleString(undefined, { month: 'long', year: 'numeric' })}</b><button type="button" class="btn" id="nextM">→</button><select id="acctFilter" style="width:auto"><option value="all">All accounts</option>${state.accounts.map(a => `<option value="${esc(a.id)}" ${state.logAccount === a.id ? 'selected' : ''}>${esc(a.nickname)}</option>`).join('')}</select>${state.logDay ? `<button type="button" class="btn" id="clearDay">${esc(state.logDay)}</button>` : ''}<button type="button" class="btn primary" id="newTrade">Log a trade</button></div>
     <div class="cal">${cells}</div>
     <div class="card" style="margin-top:16px"><table><thead><tr><th>Date</th><th>Market</th><th>Side</th><th>R</th><th>P&amp;L</th><th>Plan</th></tr></thead><tbody>
-    ${state.logs.map(t => { const r = desk.validR(t); const pnl = math.tradePnl(t); return `<tr class="click" data-id="${esc(t.id)}"><td>${esc(t.date)} ${esc(t.time || '')}</td><td>${esc(t.instrument)}</td><td>${esc(t.direction)}</td><td>${r == null ? '—' : r + 'R'}</td><td class="pnl ${pnlClass(pnl)}">${money(pnl)}</td><td>${t.followedPlan === true ? 'On plan' : t.followedPlan === false || t.offPlan ? 'Off plan' : '—'}</td></tr>`; }).join('') || '<tr><td colspan="6">No trades yet.</td></tr>'}
+    ${shown.map(t => { const r = desk.validR(t); const pnl = math.tradePnl(t); return `<tr class="click" data-id="${esc(t.id)}"><td>${esc(t.date)} ${esc(t.time || '')}</td><td>${esc(t.instrument)}</td><td>${esc(t.direction)}</td><td>${r == null ? '—' : r + 'R'}</td><td class="pnl ${pnlClass(pnl)}">${money(pnl)}</td><td>${t.followedPlan === true ? 'On plan' : t.followedPlan === false || t.offPlan ? 'Off plan' : '—'}</td></tr>`; }).join('') || '<tr><td colspan="6">No trades yet.</td></tr>'}
     </tbody></table></div>`;
   $('#prevM').onclick = () => { state.cal = new Date(y, m - 1, 1); renderLog(view); };
   $('#nextM').onclick = () => { state.cal = new Date(y, m + 1, 1); renderLog(view); };
   $('#newTrade').onclick = () => openTrade();
+  $('#acctFilter').onchange = () => { state.logAccount = $('#acctFilter').value; renderLog(view); };
+  const clearDay = $('#clearDay');
+  if (clearDay) clearDay.onclick = () => { state.logDay = ''; renderLog(view); };
+  $$('.day', view).forEach(b => b.onclick = () => { state.logDay = state.logDay === b.dataset.date ? '' : b.dataset.date; renderLog(view); });
   $$('tr.click', view).forEach(tr => tr.onclick = () => openTrade(state.logs.find(t => t.id === tr.dataset.id)));
 }
 
@@ -235,7 +318,8 @@ function openTrade(existing) {
       <label class="f">Session<input id="fSession" value="${esc(t.session || '')}" placeholder="auto from time"></label>
     </div>
     <p class="tiny" id="rPreview" style="margin-top:12px"></p>
-    <div style="margin-top:12px"><div class="kicker">Rules</div>${state.rules.map(r => { const prev = (t.ruleChecks || []).find(x => x.id === r.id); return `<label class="row" style="margin-top:8px"><input type="checkbox" data-rule="${esc(r.id)}" ${prev && prev.ok === false ? '' : 'checked'}> ${esc(r.text)}</label>`; }).join('') || '<p class="tiny">No rules yet. Add them in My Rules.</p>'}</div>
+    <label class="f" style="margin-top:12px">Account<select id="fAcct"><option value="">—</option>${state.accounts.map(a => `<option value="${esc(a.id)}" ${(t.accountId || state.settings && state.settings.lastAccountId) === a.id ? 'selected' : ''}>${esc(a.nickname)}</option>`).join('')}</select></label>
+    <div style="margin-top:12px"><div class="kicker">Rules</div>${state.rules.map(r => { const prev = (t.ruleChecks || []).find(x => x.id === r.id); const ans = prev && prev.ok === true ? 'yes' : prev && prev.ok === false ? 'no' : ''; return `<div class="row" style="margin-top:8px;justify-content:space-between"><span>${esc(r.text)}</span><span class="rule-pick"><button type="button" data-rule="${esc(r.id)}" data-ok="yes" class="${ans === 'yes' ? 'on' : ''}">Followed</button><button type="button" data-rule="${esc(r.id)}" data-ok="no" class="${ans === 'no' ? 'on' : ''}">Broken</button></span></div>`; }).join('') || '<p class="tiny">No rules yet. Add them in My Rules.</p>'}</div>
     <label class="f" style="margin-top:12px">Notes<textarea id="fNotes" rows="3">${esc(t.notes || '')}</textarea></label>
     <div class="row" style="margin-top:12px"><button type="button" class="btn" id="fShots">Add screenshots</button></div>
     <div class="shots" id="shotList"></div>
@@ -250,12 +334,18 @@ function openTrade(existing) {
     $$('#shotList img').forEach(img => img.onclick = () => openLight(img.src));
   };
   $$('#modal input, #modal select').forEach(el => el.oninput = paint);
+  $$('.rule-pick button', $('#modal')).forEach(b => b.onclick = () => {
+    $$('.rule-pick button[data-rule="' + b.dataset.rule + '"]', $('#modal')).forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+  });
   paint();
   $('#closeForm').onclick = closeModal;
   $('#fShots').onclick = async () => { shots.push(...await gon.shots.pick()); paint(); };
   $('#saveTrade').onclick = async () => {
     const draft = readTrade(shots, off || !!t.offPlan, t);
+    if (state.rules.length && draft.ruleChecks.some(c => c.ok == null)) { toast('Mark every rule followed or broken'); return; }
     try {
+      if (draft.accountId) { state.settings = await gon.settings.save({ lastAccountId: draft.accountId }); }
       const saved = existing ? await gon.logs.update(existing.id, draft) : await gon.logs.create(draft);
       state.logs = existing ? state.logs.map(x => x.id === saved.id ? saved : x) : [saved, ...state.logs];
       closeModal();
@@ -267,13 +357,18 @@ function openTrade(existing) {
   if (del) del.onclick = async () => { await gon.logs.remove(existing.id); state.logs = state.logs.filter(x => x.id !== existing.id); closeModal(); go('log'); };
 }
 function readTrade(shots, off, prev) {
-  const checks = state.rules.map(r => ({ id: r.id, text: r.text, ok: !!$(`[data-rule="${r.id}"]`) && $(`[data-rule="${r.id}"]`).checked }));
+  const checks = state.rules.map(r => {
+    const on = $(`.rule-pick button.on[data-rule="${r.id}"]`);
+    return { id: r.id, text: r.text, ok: !on ? null : on.dataset.ok === 'yes' };
+  });
   const broken = checks.some(c => c.ok === false);
+  const unanswered = checks.some(c => c.ok == null);
   return {
     date: $('#fDate').value, time: $('#fTime').value, instrument: $('#fInst').value, direction: $('#fSide').value,
     qty: $('#fQty').value, entry: $('#fEntry').value, stop: $('#fStop').value, target: $('#fTarget').value, exit: $('#fExit').value,
     setup: $('#fSetup').value, session: $('#fSession').value, notes: $('#fNotes').value, screenshots: shots,
-    ruleChecks: checks, followedPlan: state.rules.length ? !broken && !off : (off ? false : null), offPlan: !!off,
+    accountId: $('#fAcct') ? $('#fAcct').value : '',
+    ruleChecks: checks, followedPlan: state.rules.length ? (!unanswered && !broken && !off) : (off ? false : null), offPlan: !!off,
   };
 }
 function closeModal() { $('#modal').hidden = true; $('#modal').innerHTML = ''; }
@@ -283,52 +378,68 @@ function refs(list) {
   return (list || []).map(([tag, stamp]) => `<button type="button" class="stamp" data-url="${esc(book.videoUrl(tag, stamp))}">${esc(tag)} ${esc(stamp)}</button>`).join('');
 }
 function candle(id) {
-  const c = (x, o, h, l, cl) => { const top = Math.min(o, cl), bot = Math.max(o, cl); return `<line x1="${x}" y1="${h}" x2="${x}" y2="${l}" stroke="currentColor"/><rect x="${x - 7}" y="${top}" width="14" height="${Math.max(2, bot - top)}" fill="${cl < o ? 'currentColor' : 'none'}" stroke="currentColor"/>`; };
-  if (id === 'sweep') return `<svg class="diagram" viewBox="0 0 360 180"><line x1="20" y1="58" x2="340" y2="58" stroke="currentColor" stroke-dasharray="3 4"/><text x="20" y="50" font-size="11" fill="currentColor">prior high</text><g class="draw">${c(70, 110, 96, 124, 100)}${c(120, 100, 88, 112, 92)}${c(170, 92, 28, 100, 40)}${c(220, 48, 40, 78, 70)}${c(270, 72, 64, 96, 90)}</g><text x="150" y="24" font-size="11" fill="currentColor">stop hunt</text></svg>`;
-  if (id === 'smt') return `<svg class="diagram" viewBox="0 0 360 180"><text x="16" y="18" font-size="11" fill="currentColor">Asset A takes the high</text><g class="draw">${c(60, 90, 70, 104, 78)}${c(110, 78, 36, 88, 48)}${c(160, 52, 44, 70, 66)}</g><text x="16" y="108" font-size="11" fill="currentColor">Asset B does not</text><g class="draw">${c(60, 140, 124, 150, 132)}${c(110, 132, 118, 144, 124)}${c(160, 124, 116, 138, 130)}</g></svg>`;
-  if (id === 'wick') return `<svg class="diagram" viewBox="0 0 360 180"><g class="draw">${c(110, 100, 78, 112, 86)}${c(240, 108, 28, 120, 96)}</g><text x="78" y="150" font-size="11" fill="currentColor">small wick</text><text x="206" y="150" font-size="11" fill="currentColor">large wick</text></svg>`;
-  if (id === 'daytype') return `<svg class="diagram" viewBox="0 0 360 180"><g class="draw">${c(80, 70, 58, 120, 108)}${c(140, 104, 96, 118, 100)}${c(230, 64, 22, 130, 112)}${c(290, 108, 100, 122, 104)}</g><text x="60" y="160" font-size="11" fill="currentColor">small wick</text><text x="214" y="160" font-size="11" fill="currentColor">large wick</text></svg>`;
-  if (id === 'sequence') return `<svg class="diagram" viewBox="0 0 360 180"><g class="draw">${c(50, 120, 108, 132, 112)}${c(100, 110, 70, 118, 78)}${c(150, 80, 72, 96, 90)}${c(200, 88, 60, 98, 68)}${c(250, 66, 40, 74, 48)}${c(300, 50, 42, 64, 58)}</g><text x="84" y="160" font-size="11" fill="currentColor">stop hunt</text><text x="236" y="160" font-size="11" fill="currentColor">draw</text></svg>`;
-  if (id === 'search') return `<svg class="diagram" viewBox="0 0 360 180"><g class="draw">${c(60, 90, 78, 130, 120)}${c(120, 116, 40, 124, 52)}${c(180, 56, 48, 128, 118)}${c(240, 114, 36, 122, 48)}${c(300, 52, 44, 126, 116)}</g><text x="20" y="20" font-size="11" fill="currentColor">lows, highs, lows</text></svg>`;
+  const c = (x, o, h, l, cl) => { const top = Math.min(o, cl), bot = Math.max(o, cl); return `<line x1="${x}" y1="${h}" x2="${x}" y2="${l}" stroke="currentColor" stroke-width="1.4"/><rect x="${x - 8}" y="${top}" width="16" height="${Math.max(3, bot - top)}" fill="${cl < o ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.4"/>`; };
+  const grid = `<g opacity=".18">${[40, 80, 120, 160].map(y => `<line x1="16" y1="${y}" x2="520" y2="${y}" stroke="currentColor"/>`).join('')}</g>`;
+  if (id === 'sweep') return `<svg class="diagram" viewBox="0 0 540 220">${grid}<line x1="24" y1="72" x2="500" y2="72" stroke="currentColor" stroke-dasharray="4 5"/><text x="24" y="62" font-size="13" fill="currentColor">prior high</text><g class="rise-step s1">${c(70, 140, 124, 156, 128)}${c(120, 128, 112, 146, 116)}${c(170, 116, 100, 132, 104)}</g><g class="rise-step s2">${c(230, 104, 36, 118, 52)}</g><g class="rise-step s3">${c(290, 60, 48, 92, 84)}${c(350, 84, 74, 108, 100)}${c(410, 100, 90, 124, 116)}${c(470, 116, 104, 136, 128)}</g><text x="214" y="28" font-size="13" fill="currentColor">stop hunt through the high</text><text x="330" y="200" font-size="13" fill="currentColor">reaction away</text></svg>`;
+  if (id === 'smt') return `<svg class="diagram" viewBox="0 0 540 240">${grid}<text x="20" y="22" font-size="13" fill="currentColor">Asset A takes the external high</text><line x1="24" y1="48" x2="250" y2="48" stroke="currentColor" stroke-dasharray="4 5"/><g class="rise-step s1">${c(60, 100, 84, 116, 90)}${c(110, 90, 74, 106, 80)}</g><g class="rise-step s2">${c(170, 80, 28, 92, 44)}${c(230, 50, 40, 78, 70)}</g><text x="20" y="132" font-size="13" fill="currentColor">Asset B does not take that high</text><line x1="24" y1="156" x2="250" y2="156" stroke="currentColor" stroke-dasharray="4 5"/><g class="rise-step s3">${c(60, 190, 172, 206, 180)}${c(110, 180, 164, 196, 170)}${c(170, 170, 160, 188, 176)}${c(230, 176, 162, 190, 168)}</g><text x="300" y="120" font-size="13" fill="currentColor">SMT: one takes it, the other does not</text></svg>`;
+  if (id === 'wick') return `<svg class="diagram" viewBox="0 0 540 220">${grid}<g class="rise-step s1">${c(150, 120, 96, 136, 104)}</g><g class="rise-step s2">${c(370, 128, 36, 150, 112)}</g><text x="108" y="190" font-size="13" fill="currentColor">small wick</text><text x="328" y="190" font-size="13" fill="currentColor">large wick</text><text x="24" y="28" font-size="13" fill="currentColor">Daily candle, wick only</text></svg>`;
+  if (id === 'daytype') return `<svg class="diagram" viewBox="0 0 540 220">${grid}<g class="rise-step s1">${c(90, 80, 64, 150, 138)}${c(150, 132, 120, 148, 124)}</g><g class="rise-step s2">${c(330, 78, 28, 168, 150)}${c(390, 146, 134, 162, 140)}</g><text x="70" y="200" font-size="13" fill="currentColor">small wick, reversal day</text><text x="300" y="200" font-size="13" fill="currentColor">large wick, wait</text></svg>`;
+  if (id === 'sequence') return `<svg class="diagram" viewBox="0 0 540 220">${grid}<g class="rise-step s1">${c(50, 150, 136, 166, 142)}${c(100, 140, 124, 154, 128)}</g><g class="rise-step s2">${c(160, 128, 78, 140, 90)}</g><g class="rise-step s3">${c(230, 92, 80, 112, 104)}${c(290, 102, 88, 118, 94)}${c(350, 94, 70, 108, 76)}</g><g class="rise-step s4">${c(420, 76, 48, 88, 56)}${c(480, 58, 46, 74, 66)}</g><text x="140" y="200" font-size="13" fill="currentColor">stop hunt</text><text x="400" y="200" font-size="13" fill="currentColor">draw</text></svg>`;
+  if (id === 'search') return `<svg class="diagram" viewBox="0 0 540 220">${grid}<g class="rise-step s1">${c(70, 100, 86, 150, 140)}</g><g class="rise-step s2">${c(150, 136, 48, 146, 60)}</g><g class="rise-step s3">${c(230, 64, 52, 156, 146)}</g><g class="rise-step s4">${c(320, 140, 44, 150, 56)}${c(410, 60, 50, 154, 144)}</g><text x="24" y="28" font-size="13" fill="currentColor">lows, then highs, then lows</text></svg>`;
   return '';
 }
 function lesson(title, items) {
   return `<div class="card" style="margin-top:14px"><h2>${esc(title)}</h2>${items.map(item => `<div class="note ${item.inference ? 'inference' : ''}">${item.inference ? '<div class="kicker">Inference</div>' : ''}<p>${esc(item.text)}</p><div>${refs(item.refs)}</div></div>`).join('')}</div>`;
 }
+function lessons() {
+  const step = (ids) => book.CHECKLIST.filter(s => ids.includes(s.id)).map(s => ({ text: s.title + '. ' + s.detail, refs: s.refs }));
+  return [
+    { title: 'Start here', html: `<p class="note">${esc(book.attribution)}</p><div class="row">${Object.keys(book.VIDEOS).map(tag => `<button type="button" class="stamp" data-url="${esc(book.videoUrl(tag))}">${esc(tag)} · ${esc(book.VIDEOS[tag].title)}</button>`).join('')}</div>` },
+    { title: 'Monthly and weekly', html: lesson('', step(['htf'])) },
+    { title: 'Daily', html: lesson('', step(['daily', 'reaction', 'draw', 'daytype'])) },
+    { title: 'Six-hour', html: lesson('', step(['profile', 'wick', 'key'])) },
+    { title: 'Entry', html: lesson('', step(['entry', 'stop', 'target', 'risk', 'onesided', 'hunt'])) },
+    { title: 'No-trade conditions', html: lesson('', book.NO_TRADE) },
+    { title: 'Sequences', html: `<table><thead><tr><th>Draw</th><th>Stop hunt</th></tr></thead><tbody>${book.SEQUENCES.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</tbody></table>` },
+    { title: 'Main model', html: lesson('', book.MODEL) },
+    { title: 'Examples', html: lesson('', book.EXAMPLES) },
+    { title: 'Weekly recap', html: lesson('', book.RECAP) },
+    { title: 'Backtesting', html: lesson('', book.BACKTEST.concat([book.BACKTEST_LOG])) },
+    { title: 'Conflicts and captions', html: lesson('', book.CONFLICTS) },
+    { title: "Erik's checklist", html: `<p class="tiny">How to Stop Pattern Trading. Separate from the Accurate Tradez notes.</p>${erik.checklist.steps.map(step => `<div class="note"><h2>${esc(step.title)}</h2><p>${esc(step.question)}</p><ul>${(step.items || (step.groups || []).flatMap(g => g.items)).map(i => `<li>${esc(i.text)}</li>`).join('')}</ul></div>`).join('')}` },
+    { title: 'Diagrams', html: `${book.DIAGRAMS.map(d => `<div style="margin-top:18px"><div class="kicker">Simplified illustration</div><h2>${esc(d.title)}</h2>${candle(d.id)}<p class="tiny">${esc(d.note)}</p><button type="button" class="btn" data-add="${esc(d.id)}">Add chart screenshot</button><div class="shots">${state.shots.filter(s => s.concept === d.id).map(s => `<img src="gon://concept/${encodeURIComponent(s.file)}" alt="">`).join('')}</div></div>`).join('')}<div class="note inference" style="margin-top:16px"><div class="kicker">Left out</div><p>No V-shape or CISD diagram, and no gap diagram. The notes name those ideas and do not define the shapes. Add your own screenshot here.</p><button type="button" class="btn" data-add="vshape">Add a V-shape screenshot</button><div class="shots">${state.shots.filter(s => s.concept === 'vshape').map(s => `<img src="gon://concept/${encodeURIComponent(s.file)}" alt="">`).join('')}</div></div>` },
+    { title: 'Your notes', html: `<textarea id="eduNotes" rows="5">${esc(state.notes.text || '')}</textarea><button type="button" class="btn" id="saveNotes" style="margin-top:10px">Save notes</button>` },
+  ];
+}
 function renderEducation(view) {
-  const shots = state.shots;
-  view.innerHTML = `<div class="kicker">Education</div><h1>Top down.</h1><p class="sub">${esc(book.attribution)}</p>
-    <div class="row" style="margin-top:12px">${Object.keys(book.VIDEOS).map(tag => `<button type="button" class="stamp" data-url="${esc(book.videoUrl(tag))}">${esc(tag)} · ${esc(book.VIDEOS[tag].title)}</button>`).join('')}</div>
-    ${lesson('Monthly and weekly', book.CHECKLIST.filter(s => s.id === 'htf').map(s => ({ text: s.title + ' ' + s.detail, refs: s.refs })))}
-    ${lesson('Daily', book.CHECKLIST.filter(s => ['daily', 'reaction', 'draw', 'daytype'].includes(s.id)).map(s => ({ text: s.title + ' ' + s.detail, refs: s.refs })))}
-    ${lesson('Six-hour', book.CHECKLIST.filter(s => ['profile', 'wick', 'key'].includes(s.id)).map(s => ({ text: s.title + ' ' + s.detail, refs: s.refs })))}
-    ${lesson('Entry', book.CHECKLIST.filter(s => ['entry', 'stop', 'target', 'risk', 'onesided', 'hunt'].includes(s.id)).map(s => ({ text: s.title + ' ' + s.detail, refs: s.refs })))}
-    ${lesson('No-trade conditions', book.NO_TRADE)}
-    <div class="card" style="margin-top:14px"><h2>Sequences</h2><table><thead><tr><th>Draw</th><th>Stop hunt</th></tr></thead><tbody>${book.SEQUENCES.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</tbody></table></div>
-    ${lesson('Main model', book.MODEL)}
-    ${lesson('Examples', book.EXAMPLES)}
-    ${lesson('Weekly recap', book.RECAP)}
-    ${lesson('Backtesting', book.BACKTEST.concat([book.BACKTEST_LOG]))}
-    ${lesson('Conflicts and captions', book.CONFLICTS)}
-    <div class="card" style="margin-top:14px"><h2>Erik's checklist</h2><p class="tiny">How to Stop Pattern Trading. Separate from the Accurate Tradez notes.</p>${erik.checklist.steps.map(step => `<div class="note"><b>${esc(step.title)}</b><p class="tiny">${esc(step.question)}</p><ul>${(step.items || (step.groups || []).flatMap(g => g.items)).map(i => `<li>${esc(i.text)}</li>`).join('')}</ul></div>`).join('')}</div>
-    <div class="card" style="margin-top:14px"><h2>Diagrams</h2>${book.DIAGRAMS.map(d => `<div style="margin-top:16px"><div class="kicker">Simplified illustration</div><h2>${esc(d.title)}</h2>${candle(d.id)}<p class="tiny">${esc(d.note)}</p><button type="button" class="btn" data-add="${esc(d.id)}">Add chart screenshot</button><div class="shots">${shots.filter(s => s.concept === d.id).map(s => `<img src="gon://concept/${encodeURIComponent(s.file)}" alt="">`).join('')}</div></div>`).join('')}
-      <div class="note inference" style="margin-top:16px"><div class="kicker">Left out</div><p>No V-shape or CISD diagram. The notes name a V-shape and a CSD, and the backtest says "change in state," but they do not define the candle geometry. No gap diagram: a higher-timeframe gap is named as a key level, not drawn. Add your own screenshot beside the lessons if you want one there.</p><button type="button" class="btn" data-add="vshape">Add a V-shape screenshot</button><div class="shots">${shots.filter(s => s.concept === 'vshape').map(s => `<img src="gon://concept/${encodeURIComponent(s.file)}" alt="">`).join('')}</div></div>
-    </div>
-    <div class="card" style="margin-top:14px"><h2>Your notes</h2><textarea id="eduNotes" rows="4">${esc(state.notes.text || '')}</textarea><button type="button" class="btn" id="saveNotes" style="margin-top:10px">Save notes</button></div>`;
+  const all = lessons();
+  const i = Math.max(0, Math.min(all.length - 1, state.lesson || 0));
+  state.lesson = i;
+  const lessonNow = all[i];
+  view.innerHTML = `<div class="page-head"><div class="kicker">Education · ${i + 1} of ${all.length}</div><h1>${esc(lessonNow.title)}</h1></div>
+    <div class="lesson-nav">${all.map((item, n) => `<button type="button" class="btn ${n === i ? 'on' : ''}" data-lesson="${n}">${esc(item.title)}</button>`).join('')}</div>
+    <div class="card">${lessonNow.html}</div>
+    <div class="row" style="margin-top:14px"><button type="button" class="btn" id="prevLesson" ${i === 0 ? 'disabled' : ''}>Previous</button><button type="button" class="btn primary" id="nextLesson" ${i === all.length - 1 ? 'disabled' : ''}>Next</button></div>`;
+  const remember = async (n) => { state.lesson = n; gon.settings.save({ eduLesson: n }).catch(() => {}); renderEducation(view); };
+  $$('[data-lesson]', view).forEach(b => b.onclick = () => remember(Number(b.dataset.lesson)));
+  $('#prevLesson').onclick = () => remember(i - 1);
+  $('#nextLesson').onclick = () => remember(i + 1);
   $$('[data-url]', view).forEach(b => b.onclick = () => gon.app.openExternal(b.dataset.url));
   $$('[data-add]', view).forEach(b => b.onclick = async () => { state.shots = await gon.concept.add(b.dataset.add); renderEducation(view); });
   $$('.shots img', view).forEach(img => img.onclick = () => openLight(img.src));
-  $('#saveNotes').onclick = async () => { state.notes = await gon.playbookNotes.save($('#eduNotes').value); toast('Notes saved'); };
+  const save = $('#saveNotes');
+  if (save) save.onclick = async () => { state.notes = await gon.playbookNotes.save($('#eduNotes').value); toast('Notes saved'); };
 }
 
 function renderRules(view) {
   const broken = desk.brokenRuleCounts(state.logs);
-  view.innerHTML = `<div class="kicker">My Rules</div><h1>The plan.</h1>
+  const open = SUGGESTED.filter(s => !state.rules.some(r => r.text === s.text));
+  view.innerHTML = `<div class="page-head"><div class="kicker">My Rules</div><h1>The plan.</h1></div>
     <div class="card">${state.rules.map(r => `<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(r.text)}<div class="tiny">${esc(r.source || 'Your rule')}</div></span><button type="button" class="btn" data-del="${esc(r.id)}">Remove</button></div>`).join('') || '<p class="tiny">No rules yet.</p>'}
       <label class="f" style="margin-top:12px">Add a rule<input id="ruleText" placeholder="Write the rule"></label>
       <button type="button" class="btn primary" id="addRule" style="margin-top:10px">Add</button></div>
     <div class="card" style="margin-top:14px"><h2>Suggestions</h2><p class="tiny">From the Accurate Tradez notes. Nothing is added until you choose it.</p>
-      ${SUGGESTED.map((s, i) => `<div class="row" style="justify-content:space-between;margin-top:8px"><span>${esc(s.text)}<div class="tiny">${esc(s.source)}</div></span><button type="button" class="btn" data-sug="${i}">Add</button></div>`).join('')}</div>
+      ${open.map(s => `<div class="row" style="justify-content:space-between;margin-top:8px"><span>${esc(s.text)}<div class="tiny">${esc(s.source)}</div></span><button type="button" class="btn" data-sug="${esc(s.text)}">Add</button></div>`).join('') || '<p class="tiny">Every suggestion is already in your rules.</p>'}</div>
     <div class="card" style="margin-top:14px"><h2>Broken most</h2>${broken.length ? broken.map(([text, n]) => `<p>${esc(text)} · ${n}</p>`).join('') : '<p class="tiny">No broken rules logged.</p>'}</div>`;
   $('#addRule').onclick = async () => {
     const text = $('#ruleText').value.trim();
@@ -338,11 +449,84 @@ function renderRules(view) {
   };
   $$('[data-del]', view).forEach(b => b.onclick = async () => { state.rules = await gon.rules.save(state.rules.filter(r => r.id !== b.dataset.del)); renderRules(view); });
   $$('[data-sug]', view).forEach(b => b.onclick = async () => {
-    const s = SUGGESTED[Number(b.dataset.sug)];
+    const s = SUGGESTED.find(x => x.text === b.dataset.sug);
     if (state.rules.some(r => r.text === s.text)) return;
     state.rules = await gon.rules.save(state.rules.concat([s]));
     renderRules(view);
   });
+}
+
+function renderAccounts(view) {
+  const month = desk.nyParts(new Date()).ymd.slice(0, 7);
+  const report = cash.cashReport({ expenses: state.expenses, payouts: state.payouts, fees: state.fees }, month);
+  const current = state.accounts.find(a => a.current);
+  const progress = current ? cash.accountProgress(current) : null;
+  const past = state.accounts.filter(a => !a.current);
+  view.innerHTML = `<div class="page-head"><div class="kicker">Accounts</div><h1>Funded accounts.</h1><p class="sub">Cash in and out. Separate from trading P&amp;L.</p></div>
+    ${state.backupAccounts ? `<div class="card" style="margin-bottom:14px"><p>The backup has old accounts. Import only those accounts, not the old trades.</p><button type="button" class="btn" id="importAcct">Import accounts from backup</button></div>` : ''}
+    <div class="hero"><div class="stat"><div class="kicker">Spent</div><b>${cashMoney(report.spent)}</b></div><div class="stat"><div class="kicker">Payouts</div><b>${cashMoney(report.payouts)}</b></div><div class="stat"><div class="kicker">Net cash</div><b>${cashMoney(report.net)}</b></div></div>
+    <div class="card"><div class="kicker">Currently on</div>${current ? `<h2 style="margin-top:8px">${esc(current.nickname)}</h2>      <p>${esc(current.firm)} · ${esc(current.stage)} · size ${cashMoney(current.size)} · balance ${cashMoney(current.balance)}</p>
+      <p class="tiny">${progress && progress.toTarget != null ? 'From your numbers: ' + cashMoney(progress.toTarget) + ' versus a ' + cashMoney(progress.target) + ' target. ' : ''}${progress && progress.room != null ? 'Room to your drawdown line: ' + cashMoney(progress.room) + '. Not the firm\'s official figure.' : 'Enter size, balance, target, and drawdown to see progress.'}</p>
+      <p>${esc(current.notes || '')}</p>` : '<p>No current account yet.</p>'}
+      <button type="button" class="btn primary" id="addAcct" style="margin-top:10px">Add account</button></div>
+    <div class="card" style="margin-top:14px"><h2>History</h2>${past.map(a => `<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(a.nickname)} · ${esc(a.stage)} · ${esc(a.firm)}</span><span><button type="button" class="btn" data-edit="${esc(a.id)}">Edit</button> <button type="button" class="btn" data-del="${esc(a.id)}">Delete</button></span></div>`).join('') || '<p class="tiny">No past accounts.</p>'}${current ? `<div class="row" style="margin-top:10px"><button type="button" class="btn" data-edit="${esc(current.id)}">Edit current</button></div>` : ''}</div>
+    <div class="card" style="margin-top:14px"><h2>Expenses and payouts</h2>
+      <div class="form"><label class="f">Account<select id="cashAcct"><option value="">No account</option>${state.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.nickname)}</option>`).join('')}</select></label>
+      <label class="f">Date<input id="cashDate" type="date" value="${esc(today())}"></label>
+      <label class="f">Category<select id="cashCat"><option>evaluation</option><option>reset</option><option>activation</option><option>subscription</option><option>data</option><option>other</option></select></label>
+      <label class="f">Amount<input id="cashAmt" inputmode="decimal"></label></div>
+      <label class="f">Note<input id="cashNote"></label>
+      <div class="row" style="margin-top:10px"><button type="button" class="btn" id="addExp">Add expense</button><button type="button" class="btn" id="addPay">Add payout</button><button type="button" class="btn" id="addFee">Add monthly fee</button></div>
+      <div style="margin-top:12px">${state.expenses.map(e => `<div class="row" style="justify-content:space-between"><span>${esc(e.date)} · ${esc(e.category)} · ${cashMoney(e.amount)} · ${esc(e.accountName || 'No account')}</span><button type="button" class="btn" data-dx="${esc(e.id)}">Delete</button></div>`).join('')}
+      ${state.fees.map(f => `<div class="row" style="justify-content:space-between"><span>Monthly ${cashMoney(f.amount)} from ${esc(f.startMonth)}${f.stoppedMonth ? ' to ' + esc(f.stoppedMonth) : ''} · ${esc(f.accountName || 'No account')}</span><span>${f.stoppedMonth ? '' : `<button type="button" class="btn" data-stop="${esc(f.id)}">Stop</button>`} <button type="button" class="btn" data-df="${esc(f.id)}">Delete</button></span></div>`).join('')}
+      ${state.payouts.map(p => `<div class="row" style="justify-content:space-between"><span>Payout ${esc(p.date)} · ${cashMoney(p.amount)} · ${esc(p.accountName || 'No account')}</span><button type="button" class="btn" data-dp="${esc(p.id)}">Delete</button></div>`).join('')}</div>
+    </div>
+    <div class="card" style="margin-top:14px"><h2>By account</h2>${state.accounts.map(a => { const row = report.byAccount[a.id] || { spent: 0, payouts: 0, net: 0 }; return `<p>${esc(a.nickname)} · spent ${cashMoney(row.spent)} · payouts ${cashMoney(row.payouts)} · net ${cashMoney(row.net)}</p>`; }).join('') || '<p class="tiny">No accounts yet.</p>'}${report.byAccount[''] ? `<p>No account · spent ${cashMoney(report.byAccount[''].spent)} · payouts ${cashMoney(report.byAccount[''].payouts)} · net ${cashMoney(report.byAccount[''].net)}</p>` : ''}</div>
+    <div class="card" style="margin-top:14px"><h2>By month</h2>${Object.keys(report.byMonth).sort().reverse().map(m => `<p>${esc(m)} · spent ${cashMoney(report.byMonth[m].spent)} · payouts ${cashMoney(report.byMonth[m].payouts)} · net ${cashMoney(report.byMonth[m].net)}</p>`).join('') || '<p class="tiny">No cash entries yet.</p>'}</div>`;
+  const reload = async () => {
+    state.accounts = await gon.accounts.list();
+    state.expenses = await gon.expenses.list();
+    state.payouts = await gon.payouts.list();
+    state.fees = await gon.fees.list();
+    renderAccounts(view);
+  };
+  $('#addAcct').onclick = () => editAccount(null, reload);
+  $$('[data-edit]', view).forEach(b => b.onclick = () => editAccount(state.accounts.find(a => a.id === b.dataset.edit), reload));
+  $$('[data-del]', view).forEach(b => b.onclick = async () => { await gon.accounts.remove(b.dataset.del); await reload(); });
+  const acctName = () => { const a = state.accounts.find(x => x.id === $('#cashAcct').value); return a ? a.nickname : ''; };
+  $('#addExp').onclick = async () => { await gon.expenses.save({ accountId: $('#cashAcct').value, accountName: acctName(), date: $('#cashDate').value, category: $('#cashCat').value, amount: $('#cashAmt').value, note: $('#cashNote').value }); await reload(); };
+  $('#addPay').onclick = async () => { await gon.payouts.save({ accountId: $('#cashAcct').value, accountName: acctName(), date: $('#cashDate').value, amount: $('#cashAmt').value, note: $('#cashNote').value }); await reload(); };
+  $('#addFee').onclick = async () => { await gon.fees.save({ accountId: $('#cashAcct').value, accountName: acctName(), startMonth: $('#cashDate').value.slice(0, 7), category: $('#cashCat').value, amount: $('#cashAmt').value, note: $('#cashNote').value }); await reload(); };
+  $$('[data-dx]', view).forEach(b => b.onclick = async () => { await gon.expenses.remove(b.dataset.dx); await reload(); });
+  $$('[data-dp]', view).forEach(b => b.onclick = async () => { await gon.payouts.remove(b.dataset.dp); await reload(); });
+  $$('[data-df]', view).forEach(b => b.onclick = async () => { await gon.fees.remove(b.dataset.df); await reload(); });
+  $$('[data-stop]', view).forEach(b => b.onclick = async () => { const fee = state.fees.find(f => f.id === b.dataset.stop); await gon.fees.save({ ...fee, stoppedMonth: month }); await reload(); });
+  const imp = $('#importAcct');
+  if (imp) imp.onclick = async () => { state.accounts = await gon.accounts.importBackup(); state.backupAccounts = false; await reload(); };
+}
+function editAccount(existing, done) {
+  const a = existing || { stage: 'evaluation', current: !state.accounts.some(x => x.current) };
+  $('#modal').hidden = false;
+  $('#modal').innerHTML = `<div class="sheet"><h1 style="font-size:32px">${existing ? 'Edit account' : 'Add account'}</h1>
+    <div class="form" style="margin-top:14px">
+      <label class="f">Firm<input id="aFirm" value="${esc(a.firm || '')}"></label>
+      <label class="f">Nickname<input id="aNick" value="${esc(a.nickname || '')}"></label>
+      <label class="f">Size<input id="aSize" value="${esc(a.size ?? '')}"></label>
+      <label class="f">Stage<select id="aStage">${['evaluation', 'funded', 'passed', 'blown', 'closed'].map(s => `<option ${a.stage === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+      <label class="f">Start<input id="aStart" type="date" value="${esc(a.startDate || '')}"></label>
+      <label class="f">Balance<input id="aBal" value="${esc(a.balance ?? '')}"></label>
+      <label class="f">Profit target<input id="aTgt" value="${esc(a.profitTarget ?? '')}"></label>
+      <label class="f">Drawdown limit<input id="aDd" value="${esc(a.drawdownLimit ?? '')}"></label>
+    </div>
+    <label class="f" style="margin-top:10px">Notes<textarea id="aNotes" rows="3">${esc(a.notes || '')}</textarea></label>
+    <label class="row" style="margin-top:10px"><input type="checkbox" id="aCur" ${a.current ? 'checked' : ''}> Currently on this account</label>
+    <div class="row" style="margin-top:14px"><button type="button" class="btn primary" id="aSave">Save</button><button type="button" class="btn" id="aClose">Close</button></div></div>`;
+  $('#aClose').onclick = closeModal;
+  $('#aSave').onclick = async () => {
+    await gon.accounts.save({ id: existing && existing.id, firm: $('#aFirm').value, nickname: $('#aNick').value, size: $('#aSize').value, stage: $('#aStage').value, startDate: $('#aStart').value, balance: $('#aBal').value, profitTarget: $('#aTgt').value, drawdownLimit: $('#aDd').value, notes: $('#aNotes').value, current: $('#aCur').checked });
+    closeModal();
+    await done();
+  };
 }
 
 function renderSettings(view) {
@@ -351,6 +535,7 @@ function renderSettings(view) {
     <div class="card"><p>Version <span id="ver"></span></p>
       <p class="tiny">Backup: ${esc(fresh.backup || 'none yet')}</p>
       <div class="row" style="margin-top:12px"><button type="button" class="btn" id="openBackup">Open backup folder</button><button type="button" class="btn" id="restoreBtn">Restore backup</button><button type="button" class="btn" id="themeBtn">Dark or light</button><button type="button" class="btn" id="openData">Open data folder</button></div>
+      <label class="f" style="margin-top:14px">Animation<select id="motionSel"><option value="full">Full</option><option value="calm">Calm</option><option value="off">Off</option></select></label>
       <p class="tiny" style="margin-top:12px">The backup is never deleted by the app. Restore replaces the current journal with the backup.</p>
     </div>`;
   gon.app.version().then(v => { $('#ver').textContent = v; });
@@ -361,9 +546,15 @@ function renderSettings(view) {
     if (!result.ok) { toast(result.error || 'Restore failed'); return; }
     toast('Backup restored. Restart the journal.');
   };
-  $('#themeBtn').onclick = () => {
+  $('#themeBtn').onclick = async () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
+    state.settings = await gon.settings.save({ theme: next });
+  };
+  $('#motionSel').value = (state.settings && state.settings.motion) || 'full';
+  $('#motionSel').onchange = async () => {
+    state.settings = await gon.settings.save({ motion: $('#motionSel').value });
+    if (window.titleFx) window.titleFx.setMode(state.settings.motion);
   };
 }
 
@@ -375,14 +566,33 @@ gon.updater.onStatus(s => { $('#updatePill').hidden = !s || s.status !== 'ready'
 (async function boot() {
   try {
     document.documentElement.dataset.theme = 'light';
-    const [logs, flow, rules, settings, fresh, notes, shots] = await Promise.all([
+    const [logs, flow, rules, settings, fresh, notes, shots, accounts, expenses, payouts, fees, backupAccounts] = await Promise.all([
       gon.logs.list(), gon.flow.list(), gon.rules.list(), gon.settings.get(), gon.fresh.status(), gon.playbookNotes.get(), gon.concept.list(),
+      gon.accounts.list(), gon.expenses.list(), gon.payouts.list(), gon.fees.list(), gon.accounts.backupHas(),
     ]);
     state.logs = logs; state.flow = flow; state.rules = rules; state.settings = settings; state.fresh = fresh; state.notes = notes; state.shots = shots;
+    state.accounts = accounts; state.expenses = expenses; state.payouts = payouts; state.fees = fees; state.backupAccounts = !!backupAccounts && !accounts.length;
+    state.lesson = Number(settings.eduLesson) || 0;
+    if (window.titleFx) window.titleFx.setMode(settings.motion || 'full');
+    const reveal = $('#reveal');
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!params.get('shot') && !reduce && (settings.motion || 'full') !== 'off' && !sessionStorage.getItem('cj-reveal')) {
+      reveal.hidden = false;
+      sessionStorage.setItem('cj-reveal', '1');
+      const hide = () => { reveal.hidden = true; };
+      $('#skipReveal').onclick = hide;
+      setTimeout(hide, 4000);
+    }
     go(params.get('tab') || 'title');
   } catch (err) {
     console.log('[renderer] boot', err && err.stack || err);
     $('#view').innerHTML = '<div class="card">The journal could not finish opening. Your files were not deleted.</div>';
   }
 })();
-window.cj = { go, openTrade };
+window.cj = {
+  go,
+  openTrade,
+  focusToday(stage) { state.todayFocus = stage || ''; go('today'); },
+  setTheme(theme) { document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light'; },
+  skipReveal() { const reveal = $('#reveal'); if (reveal) reveal.hidden = true; },
+};
